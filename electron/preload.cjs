@@ -14,6 +14,30 @@ contextBridge.exposeInMainWorld('mydesk', {
     electron: process.versions.electron
   },
 
+  wellbeing: {
+    getSummary: dateKey => ipcRenderer.invoke('wellbeing:summary', dateKey),
+    setAppCategory: (processName, category) => ipcRenderer.invoke('wellbeing:set-app-category', processName, category),
+    onUpdated: callback => {
+      const listener = (_event, payload) => callback(payload)
+      ipcRenderer.on('wellbeing:updated', listener)
+      return () => ipcRenderer.removeListener('wellbeing:updated', listener)
+    },
+    quickCapture: {
+      submit: text => ipcRenderer.invoke('quick-capture:submit', text),
+      hide: () => ipcRenderer.invoke('quick-capture:hide'),
+    },
+    focusShield: {
+      onAlert: callback => {
+        const listener = (_event, payload) => callback(payload)
+        ipcRenderer.on('focus-shield:alert', listener)
+        return () => ipcRenderer.removeListener('focus-shield:alert', listener)
+      },
+    },
+  },
+  app: {
+    getLoginItemSettings: () => ipcRenderer.invoke('app:login-item-settings'),
+    setLoginItemSettings: openAtLogin => ipcRenderer.invoke('app:set-login-item-settings', openAtLogin),
+  },
   tasks: {
     load: () => ipcRenderer.invoke('tasks:list'),
     save: tasks => ipcRenderer.invoke('tasks:save', tasks),

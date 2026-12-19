@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 import {
   configureSoundEffects,
@@ -15,6 +15,7 @@ import {
 } from './services/sound-effects.js'
 import SyncAccountPanel from './components/SyncAccountPanel.jsx'
 import NotesView from './features/notes/NotesView.jsx'
+import StudioDashboard from './features/dashboard/StudioDashboard.jsx'
 
 const initialTasks = [
   { id: createId(), title: 'Review weekly priorities', done: false },
@@ -553,6 +554,17 @@ function App() {
   const [activeFocus, setActiveFocus] = useState(null)
   const [focusError, setFocusError] = useState('')
   const [focusRevision, setFocusRevision] = useState(0)
+  const [wellbeingDate, setWellbeingDate] = useState(() => dateKey(new Date()))
+  const [wellbeingSummary, setWellbeingSummary] = useState(() => ({
+    dateKey: dateKey(new Date()),
+    totalSeconds: 0,
+    byCategory: [],
+    apps: [],
+    byHour: [],
+    totalSwitches: 0,
+  }))
+  const [focusSecondsToday, setFocusSecondsToday] = useState(0)
+  const [wellbeingError, setWellbeingError] = useState('')
   const [taskFilter, setTaskFilter] = useState('All')
   const [taskSearch, setTaskSearch] = useState('')
   const [taskStoreReady, setTaskStoreReady] = useState(() => !window.mydesk?.tasks)
@@ -568,6 +580,9 @@ function App() {
   const [alarmsReady, setAlarmsReady] = useState(() => !window.mydesk?.alarms)
   const [alarmError, setAlarmError] = useState('')
   const [activeAlarm, setActiveAlarm] = useState(null)
+  const [focusShieldEnabled, setFocusShieldEnabled] = useState(() => readStorage('mydesk-focus-shield-enabled', false))
+  const [focusShieldNotice, setFocusShieldNotice] = useState('')
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   const [taskActionError, setTaskActionError] = useState('')
   const [noteSearch, setNoteSearch] = useState('')
   const [selectedNoteId, setSelectedNoteId] = useState(storedContent.notes[0]?.id ?? null)
@@ -611,6 +626,7 @@ function App() {
       setAutoBackupEnabled(saved.autoBackupEnabled)
       setBackupDirectory(saved.backupDirectory)
       setSoundEffectsEnabled(saved.soundEffectsEnabled === true)
+      setFocusShieldEnabled(saved.focusShieldEnabled === true)
       setUiSoundVolume(Number.isFinite(saved.uiSoundVolume) ? saved.uiSoundVolume : 0.25)
       setAlarmTone(saved.alarmTone || { type: 'built-in', id: 'alarm-default' })
       if (saved.hasCalendarEvents) {
@@ -625,6 +641,27 @@ function App() {
     })
     return () => { active = false }
   }, [storedContent.events])
+
+  useEffect(() => {
+    const unsubscribe = window.mydesk?.focusShield?.onAlert?.(({ body }) => {
+      setFocusShieldNotice(body)
+      window.setTimeout(() => setFocusShieldNotice(''), 9000)
+    })
+    return () => unsubscribe?.()
+  }, [])
+
+  useEffect(() => {
+    const handleKeyDown = event => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setCommandPaletteOpen(true)
+      } else if (event.key === 'Escape') {
+        setCommandPaletteOpen(false)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [])
 
   useEffect(() => {
     const database = window.mydesk?.focus
@@ -651,6 +688,54 @@ function App() {
       unsubscribeError()
     }
   }, [])
+
+  useEffect(() => {
+    let timer
+    const scheduleMidnightRefresh = () => {
+      const now = new Date()
+      const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+      timer = window.setTimeout(() => {
+        setWellbeingDate(dateKey(new Date()))
+        scheduleMidnightRefresh()
+      }, nextMidnight.getTime() - now.getTime())
+    }
+    scheduleMidnightRefresh()
+    return () => window.clearTimeout(timer)
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    const wellbeing = window.mydesk?.wellbeing
+    const refreshUsage = () => {
+      wellbeing?.getSummary(wellbeingDate).then(summary => {
+        if (active) {
+          setWellbeingSummary(summary)
+          setWellbeingError('')
+        }
+      }).catch(error => {
+        if (active) setWellbeingError(`Digital wellbeing data could not be loaded: ${error.message}`)
+      })
+    }
+    const refreshFocus = () => {
+      const start = parseDateKey(wellbeingDate)
+      const end = addDays(start, 1)
+      window.mydesk?.focus?.summary(start.toISOString(), end.toISOString()).then(summary => {
+        if (active) setFocusSecondsToday(summary.totalSeconds || 0)
+      }).catch(error => {
+        if (active) setWellbeingError(`Today's focus time could not be loaded: ${error.message}`)
+      })
+    }
+    const unsubscribe = wellbeing?.onUpdated(payload => {
+      if (payload?.dateKey && payload.dateKey !== wellbeingDate) setWellbeingDate(payload.dateKey)
+      else refreshUsage()
+    })
+    refreshUsage()
+    refreshFocus()
+    return () => {
+      active = false
+      unsubscribe?.()
+    }
+  }, [focusRevision, wellbeingDate])
 
   useEffect(() => {
     const unsubscribeError = window.mydesk?.backups?.onError?.(message => setBackupError(message))
@@ -693,7 +778,10 @@ function App() {
         setAlarmHistory(savedAlarms.value.history)
         setAlarmsReady(true)
       } else setAlarmError(`Alarms could not be refreshed after synchronization: ${savedAlarms.reason.message}`)
-      if (savedSettings.status === 'fulfilled') setEvents(savedSettings.value.events)
+      if (savedSettings.status === 'fulfilled') {
+        setEvents(savedSettings.value.events)
+        setFocusShieldEnabled(savedSettings.value.focusShieldEnabled === true)
+      }
       if (activeSession.status === 'fulfilled') setActiveFocus(activeSession.value)
       setFocusRevision(value => value + 1)
     }
@@ -984,6 +1072,7 @@ function App() {
       if (key === 'auto-backup-enabled') setAutoBackupEnabled(value)
       if (key === 'backup-directory') setBackupDirectory(value)
       if (key === 'sound-effects-enabled') setSoundEffectsEnabled(value)
+      if (key === 'focus-shield-enabled') setFocusShieldEnabled(value)
       if (key === 'ui-sound-volume') setUiSoundVolume(value)
       if (key === 'alarm-tone') {
         setAlarmTone(value)
@@ -1042,6 +1131,21 @@ function App() {
     } catch (error) {
       setFocusError(`Manual time could not be recorded: ${error.message}`)
       return false
+    }
+  }
+
+  async function triggerBackup() {
+    try {
+      const result = await window.mydesk?.backups?.create()
+      if (!result || result.canceled) {
+        setBackupMessage('Backup canceled.')
+        setBackupError('')
+        return
+      }
+      setBackupMessage(`Backup saved to ${result.filePath.split(/[\\/]/).pop()}.`)
+      setBackupError('')
+    } catch (error) {
+      setBackupError(`The backup could not be created: ${error.message}`)
     }
   }
 
@@ -1140,6 +1244,34 @@ function App() {
     return true
   }
 
+  function toggleMustWin(taskId) {
+    const task = tasks.find(item => item.id === taskId)
+    if (!task) return
+    const today = dateKey(new Date())
+    if (!task.mustWin && tasks.filter(item => item.mustWin && displayTaskStatus(item, today) !== 'completed').length >= 3) {
+      setTaskActionError('Choose up to three active Must-Win outcomes.')
+      return
+    }
+    saveTask({
+      ...task,
+      mustWin: !task.mustWin,
+      startDate: !task.mustWin ? (task.startDate || today) : task.startDate,
+    })
+  }
+
+  function createTaskFromPalette(title) {
+    const text = title.trim()
+    if (!text) return false
+    return saveTask({
+      title: text,
+      status: 'pending',
+      startDate: dateKey(new Date()),
+      startTime: '',
+      dependencies: [],
+      subtasks: [],
+    })
+  }
+
   function toggleTask(id) {
     const task = tasks.find(item => item.id === id)
     if (!task) return
@@ -1213,12 +1345,12 @@ function App() {
     } : task))
   }
 
-  function createNote() {
+  function createNote(initialText = '') {
     const now = new Date().toISOString()
     const note = normalizeNote({
       id: createId(),
-      title: 'Untitled note',
-      body: '',
+      title: initialText ? 'Quick note' : 'Untitled note',
+      body: initialText,
       createdAt: now,
       updatedAt: now,
     })
@@ -1580,7 +1712,7 @@ function App() {
             <div className="top-avatar">H</div>
           </div>
         </header>
-        <div className="page-content">
+        <div className={`page-content ${activeView === 'Dashboard' ? 'page-content-dashboard' : ''}`}>
           {taskStoreError && <div className="task-storage-error" role="alert">{taskStoreError}</div>}
           {reminderStoreError && <div className="task-storage-error" role="alert">{reminderStoreError}</div>}
           {notesError && <div className="task-storage-error" role="alert">{notesError}</div>}
@@ -1590,17 +1722,30 @@ function App() {
           {backupError && <div className="task-storage-error" role="alert">{backupError}</div>}
           {taskActionError && <div className="task-action-error" role="alert"><span>{taskActionError}</span><button type="button" onClick={() => setTaskActionError('')}>Dismiss</button></div>}
           {activeView === 'Dashboard' && (
-            <Dashboard
-              greeting={greeting}
+            <StudioDashboard
               tasks={tasks}
               notes={notes}
-              completedTasks={completedTasks}
-              activeTasks={activeTasks}
               events={events}
               reminders={reminders}
               alarms={alarms}
+              activeFocus={activeFocus}
+              focusRevision={focusRevision}
+              focusShieldEnabled={focusShieldEnabled}
+              wellbeingSummary={wellbeingSummary}
+              focusSecondsToday={focusSecondsToday}
+              wellbeingError={wellbeingError}
+              eventCategories={eventCategories}
+              Icon={Icon}
               onNavigate={setActiveView}
               onToggleTask={toggleTask}
+              onStartFocus={startFocus}
+              onFinishFocus={finishFocus}
+              onSaveTask={saveTask}
+              onToggleMustWin={toggleMustWin}
+              onSetFocusShield={value => saveSetting('focus-shield-enabled', value)}
+              onCompleteReminder={completeReminder}
+              onSnoozeReminder={snoozeReminder}
+              onSaveAlarm={updateAlarm}
               onOpenNote={id => {
                 setSelectedNoteId(id)
                 setActiveView('Notes')
@@ -1634,6 +1779,8 @@ function App() {
             <FocusPage
               tasks={tasks}
               activeSession={activeFocus}
+              focusShieldEnabled={focusShieldEnabled}
+              onSetFocusShield={value => saveSetting('focus-shield-enabled', value)}
               onStart={startFocus}
               onFinish={finishFocus}
               onRecordManual={recordManualFocus}
@@ -1760,184 +1907,387 @@ function App() {
           onDismiss={() => changeAlarm(activeAlarm.id, 'dismiss')}
         />
       )}
+      {focusShieldNotice && <div className="focus-shield-toast" role="status">{focusShieldNotice}</div>}
+      {commandPaletteOpen && (
+        <CommandPalette
+          onClose={() => setCommandPaletteOpen(false)}
+          onNavigate={view => setActiveView(view)}
+          activeFocus={activeFocus}
+          onStartFocus={() => startFocus({
+            id: createId(),
+            mode: 'focus',
+            targetMinutes: 25,
+            taskId: '',
+            taskTitle: '',
+            category: 'Deep Work',
+          })}
+          onFinishFocus={() => finishFocus(false)}
+          onCreateTask={createTaskFromPalette}
+          onCreateNote={createNote}
+          onBackup={triggerBackup}
+        />
+      )}
     </div>
   )
 }
 
-function Dashboard({ greeting, tasks, notes, completedTasks, activeTasks, events, reminders, alarms, onNavigate, onToggleTask, onOpenNote, onCreateNote }) {
-  const [now] = useState(() => new Date())
+function CommandPalette({
+  onClose, onNavigate, activeFocus, onStartFocus, onFinishFocus,
+  onCreateTask, onCreateNote, onBackup,
+}) {
+  const [query, setQuery] = useState('')
+  const inputRef = useRef(null)
+  const views = ['Dashboard', 'Timeline', 'Focus', 'Calendar', 'Tasks', 'Reminders', 'Alarms', 'Notes', 'Settings']
+  const commands = [
+    ...views.map(view => ({
+      id: `view-${view}`,
+      label: `Open ${view}`,
+      keywords: view.toLowerCase(),
+      action: () => onNavigate(view),
+    })),
+    ...(!activeFocus ? [{
+      id: 'start-focus',
+      label: 'Start a 25-minute focus session',
+      keywords: 'focus timer start',
+      action: onStartFocus,
+    }] : [{
+      id: 'finish-focus',
+      label: 'Finish the active focus session',
+      keywords: 'focus timer stop finish',
+      action: onFinishFocus,
+    }]),
+    { id: 'create-note', label: 'Create a note', keywords: 'note new', action: () => onCreateNote('') },
+    { id: 'backup', label: 'Create a database backup', keywords: 'backup sqlite save', action: onBackup },
+    ...(query.trim() ? [
+      { id: 'create-task', label: `Create task “${query.trim()}”`, keywords: 'task new capture', action: () => onCreateTask(query.trim()) },
+      { id: 'create-note-text', label: `Save “${query.trim()}” as a note`, keywords: 'note capture', action: () => onCreateNote(query.trim()) },
+    ] : []),
+  ]
+  const filtered = commands.filter(command => `${command.label} ${command.keywords}`.toLowerCase().includes(query.trim().toLowerCase()))
+
+  useEffect(() => {
+    inputRef.current?.focus()
+  }, [])
+
+  function run(command) {
+    command.action()
+    onClose()
+  }
+
+  return (
+    <div className="command-palette-backdrop" role="presentation" onMouseDown={event => {
+      if (event.target === event.currentTarget) onClose()
+    }}>
+      <section className="command-palette" role="dialog" aria-modal="true" aria-labelledby="command-palette-title">
+        <h2 id="command-palette-title">Command palette</h2>
+        <label><Icon name="search" size={18} /><input ref={inputRef} value={query} onChange={event => setQuery(event.target.value)} placeholder="Search commands or type a task…" aria-label="Search commands" /></label>
+        <div className="command-palette-results">
+          {filtered.map((command, index) => <button type="button" key={command.id} className={index === 0 ? 'command-palette-first' : ''} onClick={() => run(command)}>
+            <span>{command.label}</span><kbd>{index === 0 ? '↵' : 'CTRL K'}</kbd>
+          </button>)}
+          {!filtered.length && <p>No matching commands.</p>}
+        </div>
+        <footer><span>Navigate anywhere, start focus, or create something</span><button type="button" onClick={onClose}>Esc</button></footer>
+      </section>
+    </div>
+  )
+}
+
+function Dashboard({
+  greeting, tasks, notes, events, reminders, alarms, activeFocus, focusRevision,
+  wellbeingSummary, focusSecondsToday, wellbeingError, onNavigate, onToggleTask,
+  onStartFocus, onFinishFocus, onSaveTask, onCompleteReminder, onSnoozeReminder,
+  onOpenNote, onCreateNote,
+}) {
+  const [now, setNow] = useState(() => new Date())
+  const [streamFilter, setStreamFilter] = useState('All')
+  const [quickTaskTitle, setQuickTaskTitle] = useState('')
+  const [quickTaskTime, setQuickTaskTime] = useState('')
+  const [showAllApps, setShowAllApps] = useState(false)
+  const [categoryError, setCategoryError] = useState('')
   const today = dateKey(now)
   const currentTime = localTimeKey(now.toISOString())
-  const scheduledTodayTasks = tasks.filter(task => (
-    (task.startDate === today || task.dueDate === today || localDateKey(task.completedAt) === today)
+  const currentMinute = timeToMinutes(currentTime)
+  const todayTasks = tasks.filter(task => (
+    task.startDate === today || task.dueDate === today
+    || (task.completedAt && localDateKey(task.completedAt) === today)
   ))
-  const todayTasks = scheduledTodayTasks.length
-    ? scheduledTodayTasks
-    : tasks.filter(task => !task.startDate && !task.dueDate)
-  const openTasks = todayTasks.filter(task => displayTaskStatus(task, today) !== 'completed').slice(0, 3)
-  const completedToday = todayTasks.filter(task => displayTaskStatus(task, today) === 'completed').length
-  const progress = todayTasks.length ? Math.round((completedToday / todayTasks.length) * 100) : 0
   const todayEvents = events.filter(event => eventOccursOnDate(event, today))
-    .sort((a, b) => (a.startTime || '').localeCompare(b.startTime || ''))
-  const upcomingEvents = todayEvents.filter(event => !event.startTime || event.startTime >= currentTime).slice(0, 3)
-  const pendingReminders = reminders.filter(reminder => (
+  const activeReminders = reminders.filter(reminder => (
     reminder.status === 'active'
     && localDateKey(reminder.nextAt || reminder.scheduledAt) === today
-  )).sort((a, b) => (a.nextAt || a.scheduledAt).localeCompare(b.nextAt || b.scheduledAt)).slice(0, 3)
-  const upcomingAlarms = alarms.filter(alarm => alarm.enabled && Date.parse(alarm.nextAt) > now.getTime())
-    .sort((a, b) => a.nextAt.localeCompare(b.nextAt))
-    .slice(0, 3)
-  const activeGoals = [...new Set(tasks
-    .filter(task => displayTaskStatus(task, today) !== 'completed' && task.goal?.trim())
-    .map(task => task.goal.trim()))]
-  const dayActivities = [
+  ))
+  const todayAlarms = alarms.filter(alarm => alarm.enabled && localDateKey(alarm.nextAt) === today)
+  const openTasksLeft = tasks.filter(task => displayTaskStatus(task, today) !== 'completed').length
+  const nextEvent = todayEvents
+    .filter(event => event.startTime && event.startTime >= currentTime)
+    .sort((left, right) => left.startTime.localeCompare(right.startTime))[0]
+    || todayEvents.find(event => !event.startTime)
+  const nextAlarm = alarms.filter(alarm => alarm.enabled && Date.parse(alarm.nextAt) > now.getTime())
+    .sort((left, right) => left.nextAt.localeCompare(right.nextAt))[0]
+  const activeGoals = [...new Set(tasks.map(task => task.goal?.trim()).filter(Boolean))]
+  const visibleNotes = [...notes].sort((left, right) => (
+    Number(right.pinned) - Number(left.pinned)
+    || Date.parse(right.updatedAt || right.createdAt) - Date.parse(left.updatedAt || left.createdAt)
+  )).slice(0, 2)
+  const activities = [
     ...todayEvents.map(event => ({
       id: `event-${event.id}`,
-      title: event.title,
-      time: event.startTime ? formatTime(event.startTime) : 'Any time',
-      sortTime: event.startTime || '00:00',
       kind: 'event',
+      title: event.title,
+      sortTime: event.startTime || '00:00',
+      time: event.startTime ? formatTime(event.startTime) : 'All day',
+      category: event.category,
     })),
     ...todayTasks.map(task => ({
       id: `task-${task.id}`,
-      title: task.title,
-      time: task.startDate === today && task.startTime ? formatTime(task.startTime) : 'Any time',
-      sortTime: task.startDate === today ? task.startTime || '09:00' : task.dueDate === today ? '23:59' : '09:00',
       kind: 'task',
+      title: task.title,
+      sortTime: task.startDate === today ? task.startTime || '09:00' : '23:59',
+      time: task.startDate === today
+        ? (task.startTime ? formatTime(task.startTime) : 'Scheduled')
+        : task.dueDate === today ? 'Due today' : 'Completed',
+      category: task.category,
       done: displayTaskStatus(task, today) === 'completed',
+      task,
     })),
-    ...pendingReminders.map(reminder => ({
-      id: `reminder-${reminder.id}`,
-      title: reminder.title,
-      time: formatClock(reminder.nextAt || reminder.scheduledAt),
-      sortTime: localTimeKey(reminder.nextAt || reminder.scheduledAt),
-      kind: 'reminder',
-    })),
-    ...alarms.filter(alarm => alarm.enabled && localDateKey(alarm.nextAt) === today).map(alarm => ({
+    ...activeReminders.map(reminder => {
+      const time = localTimeKey(reminder.nextAt || reminder.scheduledAt)
+      return {
+        id: `reminder-${reminder.id}`,
+        kind: 'reminder',
+        title: reminder.title,
+        sortTime: time,
+        time: formatClock(reminder.nextAt || reminder.scheduledAt),
+        reminder,
+      }
+    }),
+    ...todayAlarms.map(alarm => ({
       id: `alarm-${alarm.id}`,
-      title: alarm.label,
-      time: formatClock(alarm.nextAt),
-      sortTime: localTimeKey(alarm.nextAt),
       kind: 'alarm',
+      title: alarm.label,
+      sortTime: localTimeKey(alarm.nextAt),
+      time: formatClock(alarm.nextAt),
     })),
-  ].sort((a, b) => a.sortTime.localeCompare(b.sortTime))
+  ].sort((left, right) => left.sortTime.localeCompare(right.sortTime))
+  const filteredActivities = activities.filter(activity => (
+    streamFilter === 'All'
+    || (streamFilter === 'Tasks' && activity.kind === 'task')
+    || (streamFilter === 'Schedule' && activity.kind !== 'task')
+  ))
+  const nowIndex = filteredActivities.findIndex(activity => timeToMinutes(activity.sortTime) >= currentMinute)
+  const screenSeconds = wellbeingSummary?.totalSeconds || 0
+  const focusRatio = screenSeconds ? Math.round((focusSecondsToday / screenSeconds) * 100) : 0
+  const categories = ['Deep Work', 'Browsing', 'Communication', 'Other']
+  const categoryColors = {
+    'Deep Work': '#72a884',
+    Browsing: '#8297c5',
+    Communication: '#bc8eb8',
+    Other: '#b7b7ae',
+  }
+  const categorySeconds = category => wellbeingSummary?.byCategory?.find(item => item.category === category)?.seconds || 0
+  const topApps = [...(wellbeingSummary?.apps || [])].sort((left, right) => right.seconds - left.seconds).slice(0, 3)
+  const longestAppSeconds = topApps[0]?.seconds || 0
+  const secondsRemaining = activeFocus
+    ? Math.max(0, Math.ceil((Date.parse(activeFocus.plannedEndAt) - now.getTime()) / 1000))
+    : 0
   const greetingText = now.getHours() < 12 ? 'Good morning' : now.getHours() < 18 ? 'Good afternoon' : 'Good evening'
+  const formattedDate = new Intl.DateTimeFormat('en', { weekday: 'long', month: 'long', day: 'numeric' }).format(now)
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  function addQuickTask(event) {
+    event.preventDefault()
+    const title = quickTaskTitle.trim()
+    if (!title) return
+    const saved = onSaveTask({
+      title,
+      status: 'pending',
+      startDate: today,
+      startTime: quickTaskTime,
+      dependencies: [],
+      subtasks: [],
+    })
+    if (saved) {
+      setQuickTaskTitle('')
+      setQuickTaskTime('')
+    }
+  }
+
+  async function changeAppCategory(processName, category) {
+    setCategoryError('')
+    try {
+      await window.mydesk?.wellbeing?.setAppCategory(processName, category)
+    } catch (error) {
+      setCategoryError(`App category could not be updated: ${error.message}`)
+    }
+  }
+
+  const rowForActivity = activity => {
+    const color = eventCategories.find(item => item.name === activity.category)?.color || '#a4a59e'
+    return (
+      <article
+        key={activity.id}
+        className={`day-stream-row day-stream-${activity.kind} ${activity.done ? 'day-stream-done' : ''}`}
+        style={{ '--activity-accent': color }}
+      >
+        {activity.kind === 'task'
+          ? <button type="button" className="day-stream-checkbox" aria-label={`${activity.done ? 'Reopen' : 'Complete'} ${activity.title}`} aria-pressed={activity.done} onClick={() => onToggleTask(activity.task.id)} />
+          : <span className="day-stream-dot" aria-hidden="true" />}
+        <time className="tabular-nums">{activity.time}</time>
+        <div className="day-stream-copy"><strong>{activity.title}</strong><small>{activity.kind}{activity.category ? ` · ${activity.category}` : ''}</small></div>
+        {activity.kind === 'reminder' && (
+          <div className="day-stream-actions">
+            <button type="button" onClick={() => onSnoozeReminder(activity.reminder.id, 10)}>10m</button>
+            <button type="button" onClick={() => onCompleteReminder(activity.reminder.id)}>Done</button>
+          </div>
+        )}
+      </article>
+    )
+  }
 
   return (
     <>
-      <section className="welcome-row">
-        <div>
+      <section className="command-strip">
+        <div className="command-greeting">
           <p className="eyebrow">YOUR DAY, AT A GLANCE</p>
           <h1>{greetingText}<span>.</span></h1>
-          <p className="welcome-subtitle">A little structure for a more thoughtful day.</p>
-        </div>
-        <div className="date-pill"><Icon name="calendar" size={16} /> {greeting}</div>
-      </section>
-
-      <section className="focus-card">
-        <div className="focus-copy">
-          <div className="focus-kicker"><Icon name="spark" size={16} /> YOUR DAILY FOCUS</div>
-          <h2>Make today<br />a good one.</h2>
-          <p>You’ve got this. Take it one task at a time and make space for what matters.</p>
-          <button type="button" className="focus-button" onClick={() => onNavigate('Tasks')}>
-            See your tasks <Icon name="arrow" size={16} />
-          </button>
-        </div>
-        <div className="focus-art" aria-hidden="true">
-          <div className="sun-glow" />
-          <div className="orbit orbit-one" />
-          <div className="orbit orbit-two" />
-          <div className="art-sparkle sparkle-one">✳</div>
-          <div className="art-sparkle sparkle-two">✦</div>
-          <div className="focus-plant"><span /><i /><b /></div>
-          <div className="focus-book book-back" />
-          <div className="focus-book book-front" />
-          <div className="focus-check"><Icon name="check" size={22} /></div>
-        </div>
-        <div className="focus-progress">
-          <div className="progress-caption"><span>TODAY’S PROGRESS</span><strong>{completedToday} of {todayTasks.length} done</strong></div>
-          <div className="progress-track"><div className="progress-value" style={{ width: `${progress}%` }} /></div>
-        </div>
-      </section>
-
-      <section className="stats-grid" aria-label="Workspace summary">
-        <SummaryCard icon="check" label="To do" value={activeTasks} detail="tasks to take on" color="peach" />
-        <SummaryCard icon="spark" label="Completed" value={completedTasks} detail="small wins today" color="mint" />
-        <SummaryCard icon="note" label="Your notes" value={notes.length} detail="ideas saved" color="lavender" />
-      </section>
-
-      <section className="today-timeline-card surface-card">
-        <div className="section-heading">
-          <div><p className="eyebrow">SCROLL THROUGH YOUR DAY</p><h2>Today’s timeline</h2></div>
-          <button type="button" className="text-link" onClick={() => onNavigate('Calendar')}>Open calendar <Icon name="arrow" size={15} /></button>
-        </div>
-        <div className="today-timeline-scroll">
-          {dayActivities.length ? dayActivities.map(activity => (
-            <article className={`today-timeline-item today-timeline-${activity.kind} ${activity.done ? 'today-timeline-done' : ''}`} key={activity.id}>
-              <time>{activity.time}</time>
-              <span className="today-timeline-marker"><Icon name={activity.kind === 'task' ? 'check' : activity.kind === 'event' ? 'calendar' : activity.kind === 'reminder' ? 'bell' : 'clock'} size={15} /></span>
-              <strong>{activity.title}</strong>
-              <small>{activity.kind}</small>
-            </article>
-          )) : <div className="today-dashboard-empty">Nothing planned for today yet. Add an event, task, reminder, or alarm to build your timeline.</div>}
-        </div>
-      </section>
-
-      <section className="today-dashboard-widgets" aria-label="Today's overview">
-        <article className="surface-card today-widget">
-          <div className="section-heading"><div><p className="eyebrow">UP NEXT</p><h2>Events</h2></div><Icon name="calendar" size={17} /></div>
-          {upcomingEvents.length ? upcomingEvents.map(event => <div className="today-widget-row" key={event.id}><strong>{event.title}</strong><span>{event.startTime ? formatTime(event.startTime) : 'All day'}</span></div>) : <p className="today-dashboard-empty">No upcoming events today.</p>}
-        </article>
-        <article className="surface-card today-widget">
-          <div className="section-heading"><div><p className="eyebrow">DON’T FORGET</p><h2>Reminders</h2></div><Icon name="bell" size={17} /></div>
-          {pendingReminders.length ? pendingReminders.map(reminder => <div className="today-widget-row" key={reminder.id}><strong>{reminder.title}</strong><span>{formatClock(reminder.nextAt || reminder.scheduledAt)}</span></div>) : <p className="today-dashboard-empty">No pending reminders today.</p>}
-        </article>
-        <article className="surface-card today-widget">
-          <div className="section-heading"><div><p className="eyebrow">KEEP MOVING</p><h2>Active goals</h2></div><Icon name="spark" size={17} /></div>
-          {activeGoals.length ? activeGoals.slice(0, 3).map(goal => <div className="today-widget-row" key={goal}><strong>{goal}</strong><span>{tasks.filter(task => task.goal?.trim() === goal && displayTaskStatus(task, today) !== 'completed').length} tasks</span></div>) : <p className="today-dashboard-empty">Add a goal to one of your tasks to see it here.</p>}
-        </article>
-        <article className="surface-card today-widget">
-          <div className="section-heading"><div><p className="eyebrow">COMING UP</p><h2>Alarms</h2></div><Icon name="clock" size={17} /></div>
-          {upcomingAlarms.length ? upcomingAlarms.map(alarm => <div className="today-widget-row" key={alarm.id}><strong>{alarm.label}</strong><span>{formatDateTimeCompact(alarm.nextAt)}</span></div>) : <p className="today-dashboard-empty">No alarms are currently set.</p>}
-        </article>
-      </section>
-
-      <section className="dashboard-grid">
-        <div className="surface-card task-preview">
-          <div className="section-heading">
-            <div><p className="eyebrow">KEEP THE MOMENTUM</p><h2>Today’s tasks</h2></div>
-            <button type="button" className="text-link" onClick={() => onNavigate('Tasks')}>All tasks <Icon name="arrow" size={15} /></button>
+          <div className="command-meta">
+            <span className="date-pill"><Icon name="calendar" size={15} />{formattedDate || greeting}</span>
+            <span>{openTasksLeft} tasks left · {nextEvent ? <>Next event at <time className="tabular-nums">{nextEvent.startTime ? formatTime(nextEvent.startTime) : 'any time'}</time></> : 'No more events today'}</span>
           </div>
-          {openTasks.length ? (
-            <div className="preview-list">
-              {openTasks.map(task => (
-                <TaskRow key={task.id} task={task} onToggle={onToggleTask} />
-              ))}
+        </div>
+        <div className="command-actions">
+          <div className={`mini-focus-pill ${activeFocus ? 'mini-focus-active' : ''}`}>
+            {activeFocus ? (
+              <>
+                <strong className="tabular-nums">{String(Math.floor(secondsRemaining / 60)).padStart(2, '0')}:{String(secondsRemaining % 60).padStart(2, '0')}</strong>
+                <span>{activeFocus.taskTitle || (activeFocus.mode === 'break' ? 'Break session' : 'Focus session')}</span>
+                <button type="button" onClick={() => onFinishFocus(false)}>Finish</button>
+              </>
+            ) : (
+              <button type="button" onClick={() => onStartFocus({
+                id: createId(),
+                mode: 'focus',
+                targetMinutes: 25,
+                taskId: '',
+                taskTitle: '',
+                category: 'Deep Work',
+              })}><Icon name="spark" size={16} /> Start 25m Focus</button>
+            )}
+          </div>
+          <div className="next-alarm-chip"><Icon name="clock" size={15} /><span>Next alarm</span><strong className="tabular-nums">{nextAlarm ? formatDateTimeCompact(nextAlarm.nextAt) : 'None set'}</strong></div>
+        </div>
+      </section>
+
+      <section className="dashboard-bento">
+        <article className="surface-card day-stream-card">
+          <header className="section-heading day-stream-heading">
+            <div><p className="eyebrow">YOUR SCHEDULE</p><h2>Today’s stream</h2></div>
+            <div className="day-stream-controls">
+              <div className="day-stream-filters" role="group" aria-label="Filter day stream">
+                {['All', 'Tasks', 'Schedule'].map(filter => <button type="button" key={filter} className={streamFilter === filter ? 'active' : ''} aria-pressed={streamFilter === filter} onClick={() => setStreamFilter(filter)}>{filter}</button>)}
+              </div>
+              <button type="button" className="text-link" onClick={() => onNavigate('Timeline')}>Timeline <Icon name="arrow" size={14} /></button>
             </div>
-          ) : (
-            <div className="empty-mini"><span className="empty-check"><Icon name="check" size={18} /></span><div><strong>No tasks planned today</strong><span>Schedule or set a due date to see them here.</span></div></div>
-          )}
-          <button type="button" className="add-inline" onClick={() => onNavigate('Tasks')}><Icon name="plus" size={17} /> Add a task</button>
-        </div>
-
-        <div className="surface-card notes-preview">
-          <div className="section-heading">
-            <div><p className="eyebrow">THOUGHTS & IDEAS</p><h2>Quick notes</h2></div>
-            <button type="button" className="icon-button" aria-label="Create a note" onClick={onCreateNote}><Icon name="plus" size={18} /></button>
+          </header>
+          <form className="day-quick-add" onSubmit={addQuickTask}>
+            <Icon name="plus" size={17} />
+            <input aria-label="Add a task for today" placeholder="+ Add a task for today…" value={quickTaskTitle} onChange={event => setQuickTaskTitle(event.target.value)} />
+            <input aria-label="Optional task time" type="time" value={quickTaskTime} onChange={event => setQuickTaskTime(event.target.value)} />
+            <button type="submit">Add</button>
+          </form>
+          <div className="day-stream-list">
+            {filteredActivities.length ? filteredActivities.map((activity, index) => (
+              <Fragment key={activity.id}>
+                {index === nowIndex && <div className="day-stream-now"><span>NOW</span><i /></div>}
+                {rowForActivity(activity)}
+              </Fragment>
+            )) : <><p className="day-stream-empty">No items in this part of your day yet.</p><div className="day-stream-now"><span>NOW</span><i /></div></>}
+            {filteredActivities.length > 0 && nowIndex < 0 && <div className="day-stream-now"><span>NOW</span><i /></div>}
           </div>
-          {notes.length ? notes.slice(0, 2).map((note, index) => (
-            <button type="button" className={`note-preview-item note-tint-${index % 2}`} key={note.id} onClick={() => onOpenNote(note.id)}>
-              <span className="note-preview-icon"><Icon name="edit" size={16} /></span>
-              <span className="note-preview-copy"><strong>{note.title || 'Untitled note'}</strong><span>{note.body || 'Nothing written yet'}</span></span>
-              <Icon name="arrow" size={15} />
-            </button>
-          )) : (
-            <div className="empty-mini"><span className="empty-note"><Icon name="note" size={18} /></span><div><strong>No notes yet</strong><span>Save an idea for later.</span></div></div>
-          )}
-          <button type="button" className="notes-link" onClick={() => onNavigate('Notes')}>Open your notes <Icon name="arrow" size={15} /></button>
+        </article>
+
+        <div className="dashboard-right-column">
+          <article className="surface-card wellbeing-card">
+            <header className="section-heading">
+              <div><p className="eyebrow">YOUR DIGITAL DAY</p><h2>Digital wellbeing</h2></div>
+              <button type="button" className="text-link" onClick={() => setShowAllApps(true)}>All apps <Icon name="arrow" size={14} /></button>
+            </header>
+            {wellbeingError && <p className="wellbeing-error" role="alert">{wellbeingError}</p>}
+            <div className="wellbeing-total">
+              <strong className="tabular-nums">{formatDuration(screenSeconds)}</strong>
+              <span className="focus-ratio-pill">{focusRatio}% Intentional Focus</span>
+            </div>
+            <p className="wellbeing-reset">Active screen time today · Resets at 12:00 AM</p>
+            <div className="wellbeing-segment-bar" aria-label="Screen time by category">
+              {categories.map(category => {
+                const seconds = categorySeconds(category)
+                return <span key={category} className={`wellbeing-segment wellbeing-segment-${category.toLowerCase().replaceAll(' ', '-')}`} style={{ width: `${screenSeconds ? (seconds / screenSeconds) * 100 : 0}%`, backgroundColor: categoryColors[category] }} title={`${category}: ${formatDuration(seconds)}`} />
+              })}
+            </div>
+            <div className="wellbeing-legend">
+              {categories.map(category => <div key={category}><i style={{ backgroundColor: categoryColors[category] }} /><span>{category}</span><strong className="tabular-nums">{formatDuration(categorySeconds(category))}</strong></div>)}
+            </div>
+            <div className="wellbeing-apps">
+              {topApps.length ? topApps.map(app => (
+                <div className="wellbeing-app-row" key={app.processName}>
+                  <div className="wellbeing-app-label"><strong>{app.appName || app.processName}</strong><span className="tabular-nums">{formatDuration(app.seconds)}</span></div>
+                  <div className="wellbeing-app-track"><i style={{ width: `${longestAppSeconds ? (app.seconds / longestAppSeconds) * 100 : 0}%` }} /></div>
+                </div>
+              )) : <p className="wellbeing-empty">Usage will appear here as you use your apps.</p>}
+            </div>
+          </article>
+
+          <article className="surface-card goals-notes-card">
+            <div className="goals-section">
+              <header className="section-heading"><div><p className="eyebrow">SMALL STEPS, BIG PICTURE</p><h2>Active goals</h2></div></header>
+              {activeGoals.length ? <div className="goal-chips">{activeGoals.slice(0, 4).map(goal => {
+                const goalTasks = tasks.filter(task => task.goal?.trim() === goal)
+                const done = goalTasks.filter(task => displayTaskStatus(task, today) === 'completed').length
+                return <span className="goal-chip" key={goal}><strong>{goal}</strong><small>{done}/{goalTasks.length}</small></span>
+              })}</div> : <p className="wellbeing-empty">Add goals to your tasks to track progress here.</p>}
+            </div>
+            <div className="quick-notes-section">
+              <header className="section-heading">
+                <div><p className="eyebrow">THOUGHTS &amp; IDEAS</p><h2>Quick notes</h2></div>
+                <button type="button" className="icon-button" aria-label="Create a note" onClick={onCreateNote}><Icon name="plus" size={17} /></button>
+              </header>
+              {visibleNotes.length ? visibleNotes.map(note => (
+                <button type="button" className="quick-note-row" key={note.id} onClick={() => onOpenNote(note.id)}>
+                  <Icon name={note.pinned ? 'pin' : 'edit'} size={15} />
+                  <span><strong>{note.title || 'Untitled note'}</strong><small>{note.body || 'Nothing written yet'}</small></span>
+                  <Icon name="arrow" size={14} />
+                </button>
+              )) : <p className="wellbeing-empty">No notes yet. Save a thought for later.</p>}
+              <button type="button" className="notes-link" onClick={() => onNavigate('Notes')}>Open Notes <Icon name="arrow" size={14} /></button>
+            </div>
+          </article>
         </div>
       </section>
       <footer className="page-footer">A calm space to get things done <span>·</span> Made for you</footer>
+
+      {showAllApps && (
+        <div className="wellbeing-modal-backdrop" role="presentation" onClick={event => {
+          if (event.target === event.currentTarget) setShowAllApps(false)
+        }}>
+          <section className="wellbeing-modal surface-card" role="dialog" aria-modal="true" aria-labelledby="wellbeing-modal-title">
+            <header className="section-heading"><div><p className="eyebrow">TODAY’S USAGE</p><h2 id="wellbeing-modal-title">All tracked apps</h2></div><button type="button" className="icon-button" aria-label="Close apps list" onClick={() => setShowAllApps(false)}>×</button></header>
+            {categoryError && <p className="wellbeing-error" role="alert">{categoryError}</p>}
+            {(wellbeingSummary?.apps || []).length ? wellbeingSummary.apps.map(app => (
+              <div className="wellbeing-modal-row" key={app.processName}>
+                <span><strong>{app.appName || app.processName}</strong><small>{app.processName} · <span className="tabular-nums">{formatDuration(app.seconds)}</span></small></span>
+                <select aria-label={`Category for ${app.appName || app.processName}`} value={app.category} onChange={event => changeAppCategory(app.processName, event.target.value)}>
+                  {categories.map(category => <option key={category}>{category}</option>)}
+                </select>
+              </div>
+            )) : <p className="wellbeing-empty">No apps have been tracked today.</p>}
+          </section>
+        </div>
+      )}
     </>
   )
 }
@@ -2275,7 +2625,7 @@ function formatDuration(seconds) {
   return hours ? `${hours}h ${minutes}m` : `${minutes}m`
 }
 
-function FocusPage({ tasks, activeSession, onStart, onFinish, onRecordManual }) {
+function FocusPage({ tasks, activeSession, focusShieldEnabled, onSetFocusShield, onStart, onFinish, onRecordManual }) {
   const [mode, setMode] = useState('focus')
   const [duration, setDuration] = useState(25)
   const [taskId, setTaskId] = useState('')
@@ -2514,6 +2864,7 @@ function FocusPage({ tasks, activeSession, onStart, onFinish, onRecordManual }) 
               <span><b>{trackedTask.actualMinutes || 0}</b> min tracked</span>
             </div>
           )}
+          <label className="studio-shield-toggle focus-shield-page-toggle"><span><strong>Focus Shield</strong><small>Get a gentle nudge during browsing apps</small></span><input type="checkbox" checked={focusShieldEnabled} onChange={event => onSetFocusShield(event.target.checked)} /><i>{focusShieldEnabled ? 'ON' : 'OFF'}</i></label>
         </article>
 
         <article className="focus-session-stats surface-card">
@@ -2624,8 +2975,22 @@ function SettingsPage({
   const [exporting, setExporting] = useState('')
   const [tonePreviewing, setTonePreviewing] = useState(false)
   const [toneError, setToneError] = useState('')
+  const [launchAtLogin, setLaunchAtLogin] = useState(false)
+  const [loginSettingAvailable, setLoginSettingAvailable] = useState(false)
   const ringtoneInput = useRef(null)
   useEffect(() => () => stopTonePreview(), [])
+  useEffect(() => {
+    const appApi = window.mydesk?.app
+    if (!appApi?.getLoginItemSettings) return undefined
+    let active = true
+    setLoginSettingAvailable(true)
+    appApi.getLoginItemSettings().then(result => {
+      if (active) setLaunchAtLogin(Boolean(result.openAtLogin))
+    }).catch(error => {
+      if (active) onSetError(`Launch-at-login settings could not be loaded: ${error.message}`)
+    })
+    return () => { active = false }
+  }, [onSetError])
   const themes = [
     { id: 'warm', label: 'Warm', description: 'Soft, familiar neutrals' },
     { id: 'dark', label: 'Dark', description: 'A quieter low-light palette' },
@@ -2703,6 +3068,16 @@ function SettingsPage({
       ringtoneInput.current?.click()
     } catch (error) {
       setToneError(`The ringtone could not be selected: ${error.message}`)
+    }
+  }
+
+  async function changeLaunchAtLogin(enabled) {
+    try {
+      const result = await window.mydesk.app.setLoginItemSettings(enabled)
+      setLaunchAtLogin(Boolean(result.openAtLogin))
+      onSetError('')
+    } catch (error) {
+      onSetError(`Launch-at-login could not be updated: ${error.message}`)
     }
   }
 
@@ -2827,6 +3202,17 @@ function SettingsPage({
         {alarmToneNotice && <p className="sound-tone-notice" role="status">{alarmToneNotice}</p>}
         {toneError && <p className="sound-tone-error" role="alert">{toneError}</p>}
       </section>
+
+      {loginSettingAvailable && (
+        <section className="settings-card surface-card">
+          <div className="section-heading"><div><p className="eyebrow">BACKGROUND PRODUCTIVITY</p><h2>Startup &amp; tray</h2></div></div>
+          <label className="backup-toggle sound-preference-toggle">
+            <input type="checkbox" checked={launchAtLogin} onChange={event => changeLaunchAtLogin(event.target.checked)} />
+            <span>Launch MyDesk when I sign in</span>
+          </label>
+          <p className="settings-description">MyDesk starts in the system tray, where alarms, reminders, and digital wellbeing tracking can continue in the background.</p>
+        </section>
+      )}
 
       <SyncAccountPanel />
 

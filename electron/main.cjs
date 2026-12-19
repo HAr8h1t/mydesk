@@ -1,8 +1,10 @@
-const { app, BrowserWindow, dialog, globalShortcut, ipcMain, safeStorage, shell } = require('electron')
+const { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, powerMonitor, safeStorage, screen, shell, Tray } = require('electron')
+const { spawn } = require('node:child_process')
 const fs = require('node:fs/promises')
 const fsConstants = require('node:fs').constants
 const { randomUUID } = require('node:crypto')
 const path = require('node:path')
+const { WellbeingStore } = require('./wellbeing-store.cjs')
 const { TaskStore } = require('./task-store.cjs')
 const { ReminderStore } = require('./reminder-store.cjs')
 const { ReminderScheduler } = require('./reminder-scheduler.cjs')
@@ -34,7 +36,18 @@ let syncStore
 let authService
 let backupScheduler
 let mainWindow
+let quickCaptureWindow
+let tray
 let databasePath
+let wellbeingStore
+let foregroundProcess
+let foregroundWindow
+let wellbeingInterval
+let quickCaptureHideTimer
+let quickCaptureBlurTimer
+let focusShieldEnabled = false
+let lastTrackedProcess
+let focusShieldCandidate
 let databaseMaintenance = false
 let pendingDatabaseOperations = 0
 const pendingOperationWaiters = []
@@ -45,6 +58,7 @@ function waitForPendingDatabaseOperations() {
 }
 
 async function openStores() {
+  wellbeingStore = new WellbeingStore(databasePath)
   syncStore = new SyncStore(databasePath)
   taskStore = new TaskStore(databasePath)
   reminderStore = new ReminderStore(databasePath)
@@ -52,6 +66,9 @@ async function openStores() {
   noteStore = new NoteStore(databasePath)
   focusStore = new FocusStore(databasePath)
   settingsStore = new SettingsStore(databasePath)
+  focusShieldEnabled = settingsStore.load().focusShieldEnabled
+  focusShieldCandidate = undefined
+  updateTitleBarTheme(settingsStore.load().theme)
   alarmToneService = new AlarmToneService(path.join(app.getPath('userData'), 'alarm-tones'))
   authService = new AuthService({
     syncStore,
@@ -93,6 +110,14 @@ function startSchedulers() {
 }
 
 function closeStores() {
+  clearInterval(wellbeingInterval)
+  wellbeingInterval = undefined
+  clearTimeout(quickCaptureHideTimer)
+  clearTimeout(quickCaptureBlurTimer)
+  foregroundProcess?.kill()
+  foregroundProcess = undefined
+  tray?.destroy()
+  tray = undefined
   reminderScheduler?.stop()
   alarmScheduler?.stop()
   focusScheduler?.stop()
@@ -111,6 +136,177 @@ function closeStores() {
   focusScheduler = undefined
   backupScheduler = undefined
   stores.forEach(store => store?.close())
+  wellbeingStore?.close()
+  wellbeingStore = undefined
+}
+
+function startForegroundWindowHelper() {
+  if (process.platform !== 'win32') return
+  const script = `
+    [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding
+    Add-Type -TypeDefinition @'
+    using System;
+    using System.Text;
+    using System.Runtime.InteropServices;
+    public static class MyDeskForegroundWindow {
+      [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+      [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+      [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
+    }
+'@
+    while ($true) {
+      $handle = [MyDeskForegroundWindow]::GetForegroundWindow()
+      if ($handle -ne [IntPtr]::Zero) {
+        [uint32]$processId = 0
+        [void][MyDeskForegroundWindow]::GetWindowThreadProcessId($handle, [ref]$processId)
+        $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
+        if ($process) {
+          $title = New-Object System.Text.StringBuilder 512
+          [void][MyDeskForegroundWindow]::GetWindowText($handle, $title, $title.Capacity)
+          $appName = $title.ToString().Trim() -replace '[\\x00-\\x1F]', ''
+          if (-not $appName) { $appName = $process.ProcessName }
+          [pscustomobject]@{ processName = "$($process.ProcessName).exe"; appName = $appName.Substring(0, [Math]::Min(180, $appName.Length)) } | ConvertTo-Json -Compress
+        }
+      }
+      Start-Sleep -Seconds 1
+    }
+  `
+  try {
+    foregroundProcess = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], {
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+    let output = ''
+    foregroundProcess.stdout.setEncoding('utf8')
+    foregroundProcess.stdout.on('data', chunk => {
+      output += chunk
+      const lines = output.split(/\r?\n/)
+      output = lines.pop() || ''
+      for (const line of lines) {
+        try {
+          const current = JSON.parse(line)
+          if (typeof current.processName === 'string' && typeof current.appName === 'string') {
+            foregroundWindow = current
+          }
+        } catch (error) {
+          console.warn('Unable to parse the foreground-window helper response.', error)
+        }
+      }
+    })
+    foregroundProcess.on('error', error => {
+      console.error('The foreground-window helper could not be started.', error)
+    })
+    foregroundProcess.on('exit', (code, signal) => {
+      if (foregroundProcess && !app.isQuitting) {
+        console.error(`The foreground-window helper exited (${code ?? signal ?? 'unknown'}).`)
+      }
+      foregroundProcess = undefined
+    })
+  } catch (error) {
+    console.error('The foreground-window helper could not be started.', error)
+  }
+}
+
+function startWellbeingTracking() {
+  startForegroundWindowHelper()
+  wellbeingInterval = setInterval(() => {
+    if (databaseMaintenance || !wellbeingStore || !foregroundWindow) return
+    if (powerMonitor.getSystemIdleTime() >= 60) {
+      lastTrackedProcess = undefined
+      focusShieldCandidate = undefined
+      return
+    }
+    const { processName, appName } = foregroundWindow
+    if (!processName || !appName) return
+    const now = new Date()
+    const todayKey = dateStamp(now)
+    const switched = Boolean(lastTrackedProcess && lastTrackedProcess.toLowerCase() !== processName.toLowerCase())
+    try {
+      wellbeingStore.recordUsage(todayKey, processName, appName, now.toISOString(), now.getHours(), switched)
+    } catch (error) {
+      console.error('Foreground app usage could not be saved.', error)
+      return
+    }
+    lastTrackedProcess = processName
+    updateFocusShield(processName, now)
+    BrowserWindow.getAllWindows().forEach(window => {
+      if (!window.isDestroyed()) window.webContents.send('wellbeing:updated', { dateKey: todayKey })
+    })
+  }, 5000)
+}
+
+function updateFocusShield(processName, now) {
+  const session = focusStore?.active()
+  const category = wellbeingStore?.categoryFor(processName)
+  if (!focusShieldEnabled || session?.mode !== 'focus'
+    || !['Browsing', 'Communication'].includes(category)) {
+    focusShieldCandidate = undefined
+    return
+  }
+  if (focusShieldCandidate?.processName.toLowerCase() !== processName.toLowerCase()) {
+    focusShieldCandidate = { processName, startedAt: now.getTime(), notified: false }
+    return
+  }
+  if (focusShieldCandidate.notified || now.getTime() - focusShieldCandidate.startedAt <= 15_000) return
+  focusShieldCandidate.notified = true
+  const taskName = session.taskTitle || 'your focus session'
+  const body = `You're focusing on ${taskName}. Return to deep work?`
+  if (Notification.isSupported()) {
+    new Notification({ title: 'Focus Shield', body }).show()
+  } else if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('focus-shield:alert', { taskName, body })
+  }
+}
+
+async function createTray() {
+  let icon
+  try {
+    icon = await app.getFileIcon(process.execPath, { size: 'small' })
+  } catch (error) {
+    console.error('The MyDesk tray icon could not be loaded from the application executable.', error)
+  }
+  const iconPath = app.isPackaged
+    ? path.join(app.getAppPath(), 'dist', 'favicon.svg')
+    : path.join(__dirname, '..', 'public', 'favicon.svg')
+  if (!icon || icon.isEmpty()) icon = nativeImage.createFromPath(iconPath)
+  if (icon.isEmpty()) {
+    console.error('The MyDesk tray icon could not be loaded.')
+    return
+  }
+  try {
+    tray = new Tray(icon)
+  } catch (error) {
+    console.error('The MyDesk system tray could not be created.', error)
+    return
+  }
+  tray.setToolTip('MyDesk')
+  tray.setContextMenu(Menu.buildFromTemplate([
+    {
+      label: 'Open MyDesk',
+      click: () => {
+        if (!mainWindow || mainWindow.isDestroyed()) createWindow()
+        else {
+          mainWindow.show()
+          mainWindow.focus()
+        }
+      },
+    },
+    { type: 'separator' },
+    {
+      label: 'Quit MyDesk',
+      click: () => {
+        app.isQuitting = true
+        app.quit()
+      },
+    },
+  ]))
+  tray.on('double-click', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) createWindow()
+    else {
+      mainWindow.show()
+      mainWindow.focus()
+    }
+  })
 }
 
 function reconcileLocalData() {
@@ -232,7 +428,8 @@ async function withDatabaseMaintenance(operation) {
 
 function registerIpcHandler(channel, handler) {
   ipcMain.handle(channel, async (event, ...args) => {
-    const trusted = isTrustedIpcSender(event, mainWindow, {
+    const trustedWindow = channel.startsWith('quick-capture:') ? quickCaptureWindow : mainWindow
+    const trusted = isTrustedIpcSender(event, trustedWindow, {
       isPackaged: app.isPackaged,
       devServerUrl: process.env.VITE_DEV_SERVER_URL,
       appPath: app.getAppPath(),
@@ -474,6 +671,8 @@ async function restoreBackupFile(backupPath) {
     } finally {
       await fs.rm(staged.temporaryDatabase, { force: true })
       await fs.rm(staged.temporaryAttachments, { recursive: true, force: true })
+      if (!wellbeingInterval && wellbeingStore) startWellbeingTracking()
+      if (!tray && !app.isQuitting) await createTray()
     }
   })
 }
@@ -689,6 +888,11 @@ registerIpcHandler('settings:load', () => settingsStore.load())
 registerIpcHandler('settings:save', async (_event, key, value) => {
   const previousTone = key === 'alarm-tone' ? settingsStore.load().alarmTone : null
   const saved = settingsStore.save(key, value)
+  if (key === 'theme') updateTitleBarTheme(value)
+  if (key === 'focus-shield-enabled') {
+    focusShieldEnabled = value
+    focusShieldCandidate = undefined
+  }
   if (key === 'calendar-events') reconcileSyncType('calendar-event')
   if (['auto-backup-enabled', 'backup-directory'].includes(key)) backupScheduler.refresh()
   if (previousTone?.type === 'custom' && value?.type === 'built-in') {
@@ -697,6 +901,128 @@ registerIpcHandler('settings:save', async (_event, key, value) => {
     })
   }
   return saved
+})
+registerIpcHandler('app:login-item-settings', () => ({
+  openAtLogin: app.getLoginItemSettings().openAtLogin,
+}))
+registerIpcHandler('app:set-login-item-settings', (_event, openAtLogin) => {
+  if (typeof openAtLogin !== 'boolean') throw new TypeError('Login startup must be enabled or disabled.')
+  app.setLoginItemSettings({ openAtLogin, args: ['--hidden'] })
+  return { openAtLogin: app.getLoginItemSettings().openAtLogin }
+})
+registerIpcHandler('wellbeing:summary', (_event, dateKey) => {
+  return wellbeingStore.summary(dateKey)
+})
+registerIpcHandler('wellbeing:set-app-category', (_event, processName, category) => {
+  wellbeingStore.setAppCategory(processName, category)
+  const todayKey = new Date().toLocaleDateString('en-CA')
+  BrowserWindow.getAllWindows().forEach(window => {
+    if (!window.isDestroyed()) window.webContents.send('wellbeing:updated', { dateKey: todayKey })
+  })
+  registerIpcHandler('quick-capture:submit', async (_event, rawText) => {
+    if (typeof rawText !== 'string' || rawText.length > 500) {
+      throw new TypeError('Quick capture must be no more than 500 characters.')
+    }
+    const text = rawText.trim()
+    if (!text) return { ok: false, message: 'Enter a task, note, or focus command.' }
+    const now = new Date()
+    const timestamp = now.toISOString()
+    const noteCommand = text.match(/^\/note(?:\s+([\s\S]+))?$/i)
+    const focusCommand = text.match(/^\/focus(?:\s+([\s\S]*))?$/i)
+
+    if (noteCommand) {
+      const body = (noteCommand[1] || '').trim()
+      if (!body) return { ok: false, message: 'Add text after /note.' }
+      noteStore.save({
+        id: randomUUID(),
+        title: 'Quick note',
+        body: `${now.toLocaleString()}\n\n${body}`,
+        category: 'Quick capture',
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        dailyDate: dateStamp(now),
+      })
+      reconcileSyncType('note')
+      return { ok: true, message: 'Quick note saved.' }
+    }
+
+    if (focusCommand) {
+      const focusArguments = (focusCommand[1] || '').trim()
+      const firstSpace = focusArguments.search(/\s/)
+      const durationToken = firstSpace < 0 ? focusArguments : focusArguments.slice(0, firstSpace)
+      if (durationToken && !/^\d+$/.test(durationToken)) {
+        return { ok: false, message: 'Use /focus <minutes> [task name].' }
+      }
+      const targetMinutes = durationToken ? Number(durationToken) : 25
+      if (!Number.isInteger(targetMinutes) || targetMinutes < 1 || targetMinutes > 240) {
+        return { ok: false, message: 'Focus duration must be between 1 and 240 minutes.' }
+      }
+      const taskTitle = firstSpace < 0 ? '' : focusArguments.slice(firstSpace + 1).trim()
+      const task = taskTitle
+        ? taskStore.list().find(item => item.title.toLowerCase() === taskTitle.toLowerCase())
+        : null
+      const started = focusStore.start({
+        id: randomUUID(),
+        mode: 'focus',
+        targetMinutes,
+        taskId: task?.id || '',
+        taskTitle: task?.title || taskTitle,
+        project: task?.project || '',
+        category: task?.category || 'Deep Work',
+      }, now)
+      reconcileSyncType('focus-session')
+      focusScheduler.refresh()
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('sync:updated', { entityTypes: ['focus-session'] })
+      }
+      return { ok: true, message: `Started ${targetMinutes} minutes of focus.` }
+    }
+
+    if (text.startsWith('/')) {
+      return { ok: false, message: 'Use /focus <minutes> [task name], /note <text>, or enter a task title.' }
+    }
+    if (text.length > 240) return { ok: false, message: 'Task titles must be no more than 240 characters.' }
+    const task = {
+      id: randomUUID(),
+      title: text,
+      done: false,
+      status: 'pending',
+      startDate: dateStamp(now),
+      startTime: '',
+      dueDate: '',
+      originalDueDate: '',
+      priority: 'Medium',
+      category: 'Personal',
+      tags: [],
+      subtasks: [],
+      dependencies: [],
+      repeat: 'none',
+      estimatedMinutes: '',
+      actualMinutes: 0,
+      project: '',
+      goal: '',
+      eventId: '',
+      reminderAt: '',
+      notes: '',
+      attachments: [],
+      history: [{ id: randomUUID(), at: timestamp, action: 'Task created', fromDate: '', toDate: '' }],
+      createdAt: timestamp,
+      completedAt: '',
+    }
+    taskStore.save([...taskStore.list(), task])
+    reconcileSyncType('task')
+    reconcileSyncType('reminder')
+    reminderScheduler.refresh()
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('sync:updated', { entityTypes: ['task'] })
+    }
+    return { ok: true, message: 'Task added for today.' }
+  })
+  registerIpcHandler('quick-capture:hide', () => {
+    hideQuickCaptureWindow()
+    return true
+  })
+  return true
 })
 registerAlarmToneIpc({
   registerIpcHandler,
@@ -868,6 +1194,114 @@ function dateStamp(date = new Date()) {
   return `${year}-${month}-${day}`
 }
 
+function updateTitleBarTheme(theme, window = mainWindow) {
+  const symbolColors = {
+    warm: '#64748b',
+    dark: '#e2e8f0',
+    ocean: '#42677f',
+    forest: '#47694e',
+  }
+  if (!window || window.isDestroyed() || typeof window.setTitleBarOverlay !== 'function') return
+  window.setTitleBarOverlay({
+    color: '#00000000',
+    symbolColor: symbolColors[theme] || symbolColors.warm,
+    height: 38,
+  })
+}
+
+function hideQuickCaptureWindow() {
+  if (!quickCaptureWindow || quickCaptureWindow.isDestroyed() || !quickCaptureWindow.isVisible()) return
+  clearTimeout(quickCaptureHideTimer)
+  clearTimeout(quickCaptureBlurTimer)
+  quickCaptureWindow.setOpacity(0)
+  quickCaptureHideTimer = setTimeout(() => {
+    if (!quickCaptureWindow || quickCaptureWindow.isDestroyed()) return
+    quickCaptureWindow.hide()
+    quickCaptureWindow.setOpacity(1)
+  }, 140)
+}
+
+function showQuickCaptureWindow() {
+  if (!quickCaptureWindow || quickCaptureWindow.isDestroyed()) {
+    const { x, y, width } = screen.getPrimaryDisplay().workArea
+    quickCaptureWindow = new BrowserWindow({
+      width: 560,
+      height: 220,
+      x: Math.round(x + (width - 560) / 2),
+      y: y + 72,
+      frame: false,
+      transparent: true,
+      backgroundColor: '#00000000',
+      resizable: false,
+      show: false,
+      alwaysOnTop: true,
+      skipTaskbar: true,
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.cjs'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        webSecurity: true,
+        allowRunningInsecureContent: false,
+        webviewTag: false,
+        devTools: !app.isPackaged,
+      },
+    })
+    quickCaptureWindow.setAlwaysOnTop(true)
+    quickCaptureWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    quickCaptureWindow.webContents.on('will-navigate', (event, url) => {
+      if (!isTrustedRendererUrl(url, {
+        isPackaged: app.isPackaged,
+        devServerUrl: process.env.VITE_DEV_SERVER_URL,
+        appPath: app.getAppPath(),
+      })) event.preventDefault()
+    })
+    quickCaptureWindow.webContents.on('will-redirect', (event, url) => {
+      if (!isTrustedRendererUrl(url, {
+        isPackaged: app.isPackaged,
+        devServerUrl: process.env.VITE_DEV_SERVER_URL,
+        appPath: app.getAppPath(),
+      })) event.preventDefault()
+    })
+    quickCaptureWindow.once('ready-to-show', () => {
+      if (!quickCaptureWindow || quickCaptureWindow.isDestroyed()) return
+      quickCaptureWindow.setOpacity(1)
+      quickCaptureWindow.show()
+      quickCaptureWindow.focus()
+    })
+    quickCaptureWindow.on('blur', () => {
+      clearTimeout(quickCaptureBlurTimer)
+      quickCaptureBlurTimer = setTimeout(hideQuickCaptureWindow, 100)
+    })
+    quickCaptureWindow.on('closed', () => {
+      clearTimeout(quickCaptureHideTimer)
+      clearTimeout(quickCaptureBlurTimer)
+      clearTimeout(quickCaptureBlurTimer)
+      quickCaptureWindow = null
+    })
+
+    if (app.isPackaged) {
+      quickCaptureWindow.loadFile(path.join(app.getAppPath(), 'dist', 'index.html'), {
+        query: { 'quick-capture': '1' },
+      })
+    } else {
+      const url = new URL(process.env.VITE_DEV_SERVER_URL)
+      url.searchParams.set('quick-capture', '1')
+      quickCaptureWindow.loadURL(url.toString())
+    }
+    return
+  }
+
+  clearTimeout(quickCaptureHideTimer)
+  quickCaptureWindow.setOpacity(1)
+  if (quickCaptureWindow.isVisible()) {
+    hideQuickCaptureWindow()
+    return
+  }
+  quickCaptureWindow.show()
+  quickCaptureWindow.focus()
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -875,6 +1309,12 @@ function createWindow() {
     minWidth: 900,
     minHeight: 600,
     show: false,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: {
+      color: '#00000000',
+      symbolColor: '#64748b',
+      height: 38,
+    },
 
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -887,6 +1327,7 @@ function createWindow() {
       devTools: !app.isPackaged,
     }
   })
+  updateTitleBarTheme(settingsStore?.load().theme || 'warm', mainWindow)
 
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   mainWindow.webContents.on('will-navigate', (event, url) => {
@@ -909,7 +1350,13 @@ function createWindow() {
   })
 
   mainWindow.once('ready-to-show', () => {
-    mainWindow.show()
+    if (!process.argv.includes('--hidden')) mainWindow.show()
+  })
+  mainWindow.on('close', event => {
+    if (!app.isQuitting && tray) {
+      event.preventDefault()
+      mainWindow.hide()
+    }
   })
   mainWindow.on('closed', () => {
     mainWindow = null
@@ -925,16 +1372,19 @@ function createWindow() {
 }
 
 app.whenReady().then(async () => {
+  Menu.setApplicationMenu(null)
   databasePath = path.join(app.getPath('userData'), 'mydesk.sqlite')
   await openStores()
   startSchedulers()
+  await createTray()
+  startWellbeingTracking()
   createWindow()
 
   if (!globalShortcut.register('CommandOrControl+Shift+N', () => {
-    let window = BrowserWindow.getAllWindows()[0]
+    let window = mainWindow
     if (!window) {
       createWindow()
-      window = BrowserWindow.getAllWindows()[0]
+      window = mainWindow
       if (window) window.webContents.once('did-finish-load', () => window.webContents.send('notes:quick-capture'))
       return
     }
@@ -948,14 +1398,24 @@ app.whenReady().then(async () => {
   })) {
     console.error('The Ctrl+Shift+N quick-capture shortcut could not be registered.')
   }
+  if (!globalShortcut.register('Alt+Space', () => {
+    showQuickCaptureWindow()
+  })) {
+    console.error('The Alt+Space quick-capture shortcut could not be registered.')
+  }
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
+    const window = mainWindow
+    if (!window) {
       createWindow()
+    } else {
+      window.show()
+      window.focus()
     }
   })
 
   app.on('before-quit', () => {
+    app.isQuitting = true
     globalShortcut.unregisterAll()
     closeStores()
   })

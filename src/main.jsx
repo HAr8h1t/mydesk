@@ -2,13 +2,22 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
+import QuickCapture from './QuickCapture.jsx'
 import { initializePlatform } from './platform/initialize.js'
 import { createSyncEngine } from './platform/sync-setup.js'
 
 const root = createRoot(document.getElementById('root'))
 
-initializePlatform().then(async () => {
-  window.mydeskSyncEngine = await createSyncEngine(window.mydesk)
+if (new URLSearchParams(window.location.search).has('quick-capture')) {
+  root.render(
+    <StrictMode>
+      <QuickCapture />
+    </StrictMode>,
+  )
+} else initializePlatform().then(async () => {
+  if (window.mydesk?.sync) {
+    window.mydeskSyncEngine = await createSyncEngine(window.mydesk)
+  }
   root.render(
     <StrictMode>
       <App />
