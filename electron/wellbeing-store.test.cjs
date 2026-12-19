@@ -61,3 +61,27 @@ test('aggregates hourly rhythm and context switches and recategorizes hourly usa
   ])
   assert.throws(() => store.recordUsage('2026-12-05', 'Code.exe', 'Code', '2026-12-05T12:00:00.000Z', 24), /Valid foreground app usage/)
 })
+
+test('preserves and queries historical ranges without losing other dates', t => {
+  const store = new WellbeingStore(':memory:')
+  t.after(() => store.close())
+  store.recordUsage('2026-12-04', 'chrome.exe', 'Chrome', '2026-12-04T10:00:00.000Z', 10, true)
+  store.recordUsage('2026-12-05', 'Code.exe', 'Code', '2026-12-05T10:00:00.000Z', 10)
+  store.recordUsage('2026-12-05', 'chrome.exe', 'Chrome', '2026-12-05T11:00:00.000Z', 11, true)
+
+  assert.deepEqual(store.history('2026-12-04', '2026-12-05').map(row => row.dateKey), [
+    '2026-12-05',
+    '2026-12-04',
+  ])
+  const range = store.range('2026-12-04', '2026-12-05')
+  assert.equal(range.totalSeconds, 15)
+  assert.equal(range.totalSwitches, 2)
+  assert.equal(store.summary('2026-12-04').totalSeconds, 5)
+  assert.equal(store.summary('2026-12-05').totalSeconds, 10)
+
+  store.deleteDate('2026-12-04')
+  assert.equal(store.summary('2026-12-04').totalSeconds, 0)
+  assert.equal(store.summary('2026-12-05').totalSeconds, 10)
+  store.deleteRange('2026-12-05', '2026-12-05')
+  assert.equal(store.summary('2026-12-05').totalSeconds, 0)
+})

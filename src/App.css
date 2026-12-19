@@ -8045,3 +8045,384 @@ body:has(.quick-capture-page) { background: transparent; }
 }
 time,
 .tabular-nums { font-variant-numeric: tabular-nums; }
+
+/* Premium Dashboard */
+.page-content-dashboard {
+  height: calc(100vh - 38px);
+  max-height: none;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.premium-dashboard {
+  --premium-accent: #668f70;
+  --premium-accent-soft: #edf5ef;
+  min-height: 100%;
+  color: #30362f;
+}
+.premium-dashboard-header {
+  display: flex;
+  min-height: 112px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 22px 6px 18px;
+}
+.premium-eyebrow {
+  margin: 0 0 7px;
+  color: #92998f;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.25px;
+}
+.premium-dashboard-header h1 {
+  margin: 0;
+  color: #252c26;
+  font-size: 38px;
+  font-weight: 690;
+  letter-spacing: -1.7px;
+  line-height: 1;
+}
+.premium-dashboard-header h1 span { color: #7a9d82; }
+.premium-subtitle {
+  margin: 10px 0 0;
+  color: #7d857c;
+  font-size: 14px;
+}
+.premium-header-summary {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 13px 16px;
+  border: 1px solid #e5e9e3;
+  border-radius: 14px;
+  background: rgba(255,255,255,.78);
+  box-shadow: 0 8px 24px rgba(48,62,51,.04);
+  color: #858c84;
+  font-size: 12px;
+}
+.premium-header-summary strong { display: block; margin-bottom: 3px; color: #3d463e; font-size: 16px; }
+.premium-header-summary i { width: 1px; height: 38px; background: #e5e9e3; }
+.premium-quote {
+  position: relative;
+  display: grid;
+  min-height: 112px;
+  grid-template-columns: 48px minmax(0,1fr) 38px;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+  padding: 18px 20px;
+  overflow: hidden;
+  border: 1px solid #dfe7dc;
+  border-radius: 18px;
+  background: linear-gradient(112deg, #eef5ec 0%, #f7f8f3 68%, #edf3e9 100%);
+}
+.premium-quote::after {
+  position: absolute;
+  right: -28px;
+  bottom: -58px;
+  width: 170px;
+  height: 120px;
+  border: 1px solid rgba(112,145,116,.16);
+  border-radius: 50%;
+  content: "";
+  transform: rotate(-18deg);
+}
+.premium-quote-mark {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  border-radius: 16px;
+  color: #658b70;
+  background: #fff;
+  box-shadow: 0 8px 22px rgba(87,124,94,.08);
+}
+.premium-quote blockquote { position: relative; z-index: 1; margin: 0; }
+.premium-quote blockquote span { color: #8b998b; font-size: 10px; font-weight: 800; letter-spacing: 1.1px; }
+.premium-quote blockquote p { margin: 7px 0 0; color: #354138; font-size: clamp(20px,2vw,27px); font-weight: 650; letter-spacing: -.7px; }
+.premium-quote > button {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 1px solid #dfe7dc;
+  border-radius: 12px;
+  color: #6f816f;
+  background: rgba(255,255,255,.82);
+  transition: transform 150ms ease, border-color 150ms ease;
+}
+.premium-quote > button:hover { transform: translateX(2px); border-color: #b8cbb7; }
+.premium-dashboard-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.28fr) minmax(320px, .72fr);
+  align-items: start;
+  gap: 16px;
+}
+.premium-primary-column,
+.premium-secondary-column { display: grid; min-width: 0; gap: 16px; }
+.premium-productivity,
+.premium-priorities,
+.premium-recent,
+.premium-wellbeing,
+.premium-focus {
+  border: 1px solid #e7eae4;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 8px 28px rgba(55,66,58,.035);
+}
+.premium-productivity,
+.premium-priorities,
+.premium-recent,
+.premium-wellbeing,
+.premium-focus { padding: 18px 20px; }
+.premium-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.premium-section-heading .premium-eyebrow { margin-bottom: 4px; font-size: 9px; }
+.premium-section-heading h2 { margin: 0; color: #30382f; font-size: 17px; letter-spacing: -.35px; }
+.premium-section-heading button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 0;
+  border: 0;
+  color: #6a8270;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 700;
+}
+.premium-progress-percent { color: #668f70; font-size: 25px; letter-spacing: -1px; }
+.premium-progress-track { height: 7px; overflow: hidden; border-radius: 99px; background: #eef1ec; }
+.premium-progress-track i { display: block; height: 100%; border-radius: inherit; background: #78a589; transition: width 240ms ease; }
+.premium-productivity-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+.premium-productivity-metrics > div { display: grid; gap: 5px; }
+.premium-productivity-metrics > div + div { border-left: 1px solid #edf0ea; padding-left: 18px; }
+.premium-productivity-metrics span { color: #92998f; font-size: 11px; }
+.premium-productivity-metrics strong { color: #394239; font-size: 20px; }
+.premium-productivity-metrics small { color: #a0a69e; font-size: 13px; }
+.premium-priority-list { display: grid; }
+.premium-priority-list article {
+  display: grid;
+  min-height: 58px;
+  grid-template-columns: 20px minmax(0,1fr) auto;
+  align-items: center;
+  gap: 11px;
+  border-top: 1px solid #eff1ed;
+}
+.premium-priority-list article:first-child { border-top: 0; }
+.premium-task-check {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1.5px solid #cbd2c9;
+  border-radius: 6px;
+  background: #fff;
+}
+.premium-task-check.checked { border-color: #78a589; background: #78a589; box-shadow: inset 0 0 0 4px #78a589; }
+.premium-priority-list article > div { display: grid; min-width: 0; gap: 4px; }
+.premium-priority-list article strong { overflow: hidden; color: #414943; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.premium-priority-list article span { color: #969d95; font-size: 11px; }
+.premium-priority-list article b { padding: 5px 8px; border-radius: 99px; color: #778b7a; background: #eef4ec; font-size: 10px; }
+.premium-empty { display: flex; min-height: 86px; align-items: center; gap: 12px; color: #78a589; }
+.premium-empty > div { display: grid; gap: 4px; }
+.premium-empty strong { color: #4c554d; font-size: 13px; }
+.premium-empty span,
+.premium-empty-text { color: #969d95; font-size: 12px; }
+.premium-activity-list { display: grid; }
+.premium-activity-list article {
+  display: grid;
+  min-height: 54px;
+  grid-template-columns: 32px minmax(0,1fr) auto;
+  align-items: center;
+  gap: 10px;
+  border-top: 1px solid #eff1ed;
+}
+.premium-activity-list article:first-child { border-top: 0; }
+.premium-activity-icon { display: grid; width: 32px; height: 32px; place-items: center; border-radius: 10px; color: #718b77; background: #edf3ed; }
+.premium-activity-note { color: #8879a0; background: #f1edf6; }
+.premium-activity-event { color: #7d8dab; background: #edf1f7; }
+.premium-activity-list article > div { display: grid; min-width: 0; gap: 3px; }
+.premium-activity-list article strong { overflow: hidden; color: #454d46; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.premium-activity-list article span { color: #989f97; font-size: 11px; }
+.premium-activity-list time { color: #a1a79f; font-size: 11px; }
+.premium-screen-total { display: grid; gap: 4px; }
+.premium-screen-total strong { color: #303a32; font-size: 30px; letter-spacing: -1px; }
+.premium-screen-total span { color: #969d95; font-size: 12px; }
+.premium-usage-breakdown { display: flex; height: 8px; overflow: hidden; margin: 14px 0; border-radius: 99px; background: #edf0ea; }
+.premium-usage-breakdown i { height: 100%; transition: width 200ms ease; }
+.premium-wellbeing-metrics { display: grid; grid-template-columns: 1fr 1fr 0.75fr; gap: 10px; padding-top: 13px; border-top: 1px solid #eff1ed; }
+.premium-wellbeing-metrics > div { display: grid; min-width: 0; gap: 5px; }
+.premium-wellbeing-metrics span { color: #969d95; font-size: 10px; }
+.premium-wellbeing-metrics strong { overflow: hidden; color: #424b43; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.premium-error { color: #a45d4e; font-size: 12px; }
+.premium-focus-active { display: flex; align-items: center; gap: 16px; }
+.premium-focus-ring {
+  display: grid;
+  width: 104px;
+  height: 104px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 60%, transparent 62%), conic-gradient(#78a589 var(--focus-progress), #edf0ea var(--focus-progress));
+}
+.premium-focus-ring strong { color: #39453b; font-size: 21px; font-variant-numeric: tabular-nums; }
+.premium-focus-active > div:last-child { display: grid; flex: 1; gap: 10px; }
+.premium-focus-active > div:last-child span { color: #4d554f; font-size: 13px; }
+.premium-focus-active button,
+.premium-focus-start { min-height: 38px; border: 0; border-radius: 9px; color: #fff; background: #668f70; font-size: 12px; font-weight: 700; }
+.premium-focus-task { display: grid; gap: 7px; color: #92998f; font-size: 11px; }
+.premium-focus-task select { width: 100%; height: 38px; padding: 0 10px; border: 1px solid #e3e7df; border-radius: 9px; color: #454d46; background: #f8f9f6; }
+.premium-focus-controls { display: grid; grid-template-columns: 1fr 124px; gap: 10px; margin-top: 12px; }
+.premium-duration-options { display: flex; gap: 6px; }
+.premium-duration-options button { min-width: 48px; height: 38px; border: 1px solid #e3e7df; border-radius: 9px; color: #7e867d; background: #fff; font-size: 11px; }
+.premium-duration-options button.selected { border-color: #a8bda9; color: #5d7e64; background: #edf5ef; }
+
+/* Dedicated Digital Wellbeing */
+.wellbeing-page { max-width: 1180px; margin: 0 auto; }
+.wellbeing-page-header { display:flex; align-items:center; justify-content:space-between; gap:20px; min-height:112px; }
+.wellbeing-page-header h1 { margin:0; color:#30382f; font-size:34px; letter-spacing:-1.2px; }
+.wellbeing-page-header > div > p:last-child { margin:8px 0 0; color:#858d84; font-size:13px; }
+.wellbeing-tracking-toggle { display:flex; align-items:center; gap:10px; padding:10px 12px; border:1px solid #e5e8e1; border-radius:12px; background:#fff; }
+.wellbeing-tracking-toggle > span { display:grid; gap:3px; }
+.wellbeing-tracking-toggle strong { color:#454d46; font-size:12px; }
+.wellbeing-tracking-toggle small { color:#969d95; font-size:10px; }
+.wellbeing-tracking-toggle input { position:absolute; opacity:0; }
+.wellbeing-tracking-toggle i { display:grid; width:42px; height:24px; place-items:center; border-radius:99px; color:#8a9188; background:#edf0ea; font-size:9px; font-style:normal; font-weight:800; }
+.wellbeing-tracking-toggle input:checked + i { color:#fff; background:#668f70; }
+.wellbeing-view-tabs { display:flex; gap:4px; width:max-content; margin-bottom:12px; padding:4px; border-radius:10px; background:#eff2ed; }
+.wellbeing-view-tabs button { height:34px; padding:0 13px; border:0; border-radius:8px; color:#7d857c; background:transparent; font-size:12px; font-weight:650; }
+.wellbeing-view-tabs button.active { color:#445348; background:#fff; box-shadow:0 2px 8px rgba(48,62,51,.06); }
+.wellbeing-history-bar { display:grid; grid-template-columns:180px minmax(0,1fr) auto; align-items:center; gap:12px; margin-bottom:16px; padding:12px; border:1px solid #e7eae4; border-radius:14px; background:#fff; }
+.wellbeing-history-bar label { display:flex; align-items:center; gap:8px; color:#969d95; font-size:11px; }
+.wellbeing-history-bar input { height:34px; max-width:145px; border:1px solid #e3e7df; border-radius:8px; color:#454d46; background:#f8f9f6; font-size:11px; }
+.wellbeing-date-shortcuts { display:flex; min-width:0; gap:5px; overflow-x:auto; }
+.wellbeing-date-shortcuts button { height:34px; flex:0 0 auto; padding:0 9px; border:0; border-radius:8px; color:#7d857c; background:#f4f6f2; font-size:10px; }
+.wellbeing-date-shortcuts button.active { color:#58755f; background:#edf5ef; }
+.wellbeing-delete-button { height:34px; padding:0 11px; border:1px solid #eadfd9; border-radius:8px; color:#9a6657; background:#fffaf7; font-size:11px; }
+.wellbeing-page-error { color:#a45d4e; }
+.wellbeing-page-grid { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(280px,.65fr); gap:16px; }
+.wellbeing-main-panel,.wellbeing-side-panel section { border:1px solid #e7eae4; border-radius:16px; background:#fff; box-shadow:0 8px 28px rgba(55,66,58,.035); }
+.wellbeing-main-panel { min-width:0; padding:18px 20px; }
+.wellbeing-record-status { padding:6px 9px; border-radius:99px; color:#9a9f98; background:#f2f4f0; font-size:10px; }
+.wellbeing-record-status.complete { color:#58755f; background:#edf5ef; }
+.wellbeing-record-status.partial { color:#92744d; background:#f7f1e7; }
+.wellbeing-stat-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-bottom:18px; }
+.wellbeing-stat-grid > div { display:grid; min-width:0; gap:7px; padding:12px; border-radius:11px; background:#f7f8f5; }
+.wellbeing-stat-grid span { color:#969d95; font-size:10px; }
+.wellbeing-stat-grid strong { overflow:hidden; color:#3f4841; font-size:16px; text-overflow:ellipsis; white-space:nowrap; }
+.wellbeing-hour-chart { display:flex; height:220px; align-items:flex-end; gap:5px; padding:12px 8px 0; border-bottom:1px solid #edf0ea; background:linear-gradient(to bottom,transparent 24.8%,#f2f4ef 25%,transparent 25.2%,transparent 49.8%,#f2f4ef 50%,transparent 50.2%,transparent 74.8%,#f2f4ef 75%,transparent 75.2%); }
+.wellbeing-hour-chart i { min-width:3px; flex:1; border-radius:4px 4px 0 0; background:#78a589; transition:height 180ms ease; }
+.wellbeing-hour-labels { display:flex; justify-content:space-between; padding-top:7px; color:#a0a69e; font-size:9px; }
+.wellbeing-trend-chart { display:flex; height:220px; align-items:flex-end; gap:5px; padding:12px 4px 25px; border-bottom:1px solid #edf0ea; }
+.wellbeing-trend-chart > div { position:relative; display:flex; height:100%; flex:1; align-items:flex-end; justify-content:center; }
+.wellbeing-trend-chart i { width:70%; max-width:16px; min-height:2px; border-radius:4px 4px 0 0; background:#78a589; }
+.wellbeing-trend-chart i.missing { background:#edf0ea; }
+.wellbeing-trend-chart span { position:absolute; bottom:-20px; color:#9da49c; font-size:9px; }
+.wellbeing-period-summary { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:28px; }
+.wellbeing-period-summary > div { display:grid; gap:6px; }
+.wellbeing-period-summary span { color:#969d95; font-size:10px; }
+.wellbeing-period-summary strong { color:#424b43; font-size:13px; }
+.wellbeing-side-panel { display:grid; align-content:start; gap:16px; }
+.wellbeing-side-panel section { padding:16px; }
+.wellbeing-side-panel section header { margin-bottom:12px; color:#6f786f; font-size:11px; font-weight:800; letter-spacing:.5px; }
+.wellbeing-category-list,.wellbeing-app-ranking,.wellbeing-history-dates { display:grid; gap:10px; }
+.wellbeing-category-list > div { display:grid; grid-template-columns:8px minmax(0,1fr) auto; align-items:center; gap:8px; color:#7d857c; font-size:11px; }
+.wellbeing-category-list i { width:8px; height:8px; border-radius:50%; }
+.wellbeing-category-list strong { color:#4b534c; font-size:11px; }
+.wellbeing-app-ranking > div { display:grid; gap:5px; }
+.wellbeing-app-ranking > div > span { display:flex; justify-content:space-between; gap:8px; }
+.wellbeing-app-ranking strong,.wellbeing-app-ranking small { overflow:hidden; color:#4c544d; font-size:11px; text-overflow:ellipsis; white-space:nowrap; }
+.wellbeing-app-ranking small { color:#969d95; }
+.wellbeing-app-ranking i { height:4px; overflow:hidden; border-radius:99px; background:#edf0ea; }
+.wellbeing-app-ranking b { display:block; height:100%; border-radius:inherit; background:#78a589; }
+.wellbeing-history-dates button { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:4px 8px; padding:8px; border:0; border-radius:8px; color:#565f57; background:#f7f8f5; text-align:left; }
+.wellbeing-history-dates button.active { background:#edf5ef; }
+.wellbeing-history-dates strong { font-size:11px; }
+.wellbeing-history-dates small { grid-column:1/-1; color:#969d95; font-size:9px; }
+.wellbeing-history-dates small.complete { color:#58755f; }
+.wellbeing-history-dates small.partial { color:#92744d; }
+
+@media (max-width: 1160px) {
+  .premium-dashboard-grid { grid-template-columns:minmax(0,1.12fr) minmax(300px,.88fr); }
+  .wellbeing-page-grid { grid-template-columns:minmax(0,1.35fr) minmax(260px,.65fr); }
+}
+@media (max-width: 900px) {
+  .premium-dashboard-grid,.wellbeing-page-grid { grid-template-columns:minmax(0,1fr); }
+  .premium-secondary-column { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+  .wellbeing-side-panel { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .wellbeing-side-panel section:last-child { grid-column:1/-1; }
+}
+@media (max-width: 700px) {
+  .premium-dashboard-header,.wellbeing-page-header { align-items:flex-start; flex-direction:column; }
+  .premium-header-summary { width:100%; justify-content:space-between; }
+  .premium-dashboard-header h1 { font-size:32px; }
+  .premium-quote { grid-template-columns:42px minmax(0,1fr) 34px; padding:14px; }
+  .premium-quote blockquote p { font-size:18px; }
+  .premium-secondary-column,.wellbeing-side-panel { grid-template-columns:minmax(0,1fr); }
+  .wellbeing-history-bar { grid-template-columns:1fr auto; }
+  .wellbeing-date-shortcuts { grid-column:1/-1; grid-row:2; }
+  .wellbeing-stat-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .wellbeing-period-summary { grid-template-columns:minmax(0,1fr); }
+  .wellbeing-page-header { padding-top:18px; }
+}
+@media (max-width: 480px) {
+  .premium-dashboard-header h1 { font-size:28px; }
+  .premium-header-summary { gap:10px; }
+  .premium-dashboard-grid { gap:12px; }
+  .premium-productivity,.premium-priorities,.premium-recent,.premium-wellbeing,.premium-focus,.wellbeing-main-panel { padding:15px; }
+  .premium-wellbeing-metrics { grid-template-columns:1fr 1fr; }
+  .premium-wellbeing-metrics > div:last-child { grid-column:1/-1; }
+  .premium-focus-controls { grid-template-columns:1fr; }
+  .premium-duration-options button { flex:1; }
+  .wellbeing-history-bar { grid-template-columns:1fr; }
+  .wellbeing-history-bar label,.wellbeing-delete-button { width:100%; }
+  .wellbeing-history-bar input { max-width:none; flex:1; }
+  .wellbeing-view-tabs { width:100%; }
+  .wellbeing-view-tabs button { flex:1; padding:0 6px; }
+}
+
+.app-shell[data-theme="dark"] .premium-dashboard,
+.app-shell[data-theme="dark"] .wellbeing-page { color:#e4e8e4; }
+.app-shell[data-theme="dark"] .premium-dashboard-header h1,
+.app-shell[data-theme="dark"] .premium-section-heading h2,
+.app-shell[data-theme="dark"] .wellbeing-page-header h1 { color:#edf1ed; }
+.app-shell[data-theme="dark"] .premium-header-summary,
+.app-shell[data-theme="dark"] .premium-productivity,
+.app-shell[data-theme="dark"] .premium-priorities,
+.app-shell[data-theme="dark"] .premium-recent,
+.app-shell[data-theme="dark"] .premium-wellbeing,
+.app-shell[data-theme="dark"] .premium-focus,
+.app-shell[data-theme="dark"] .wellbeing-tracking-toggle,
+.app-shell[data-theme="dark"] .wellbeing-history-bar,
+.app-shell[data-theme="dark"] .wellbeing-main-panel,
+.app-shell[data-theme="dark"] .wellbeing-side-panel section { border-color:#39413f; background:#222929; }
+.app-shell[data-theme="dark"] .premium-quote { border-color:#3d4a40; background:linear-gradient(112deg,#29352d,#252d29); }
+.app-shell[data-theme="dark"] .premium-quote blockquote p { color:#edf1ed; }
+.app-shell[data-theme="dark"] .premium-quote-mark,
+.app-shell[data-theme="dark"] .premium-quote > button { border-color:#3d4a40; color:#b1c9b5; background:#303b34; }
+.app-shell[data-theme="dark"] .premium-productivity-metrics > div + div,
+.app-shell[data-theme="dark"] .premium-priority-list article,
+.app-shell[data-theme="dark"] .premium-activity-list article,
+.app-shell[data-theme="dark"] .premium-wellbeing-metrics { border-color:#39413f; }
+.app-shell[data-theme="dark"] .premium-progress-track,
+.app-shell[data-theme="dark"] .premium-usage-breakdown,
+.app-shell[data-theme="dark"] .wellbeing-app-ranking i,
+.app-shell[data-theme="dark"] .wellbeing-view-tabs { background:#303837; }
+.app-shell[data-theme="dark"] .premium-productivity-metrics strong,
+.app-shell[data-theme="dark"] .premium-priority-list article strong,
+.app-shell[data-theme="dark"] .premium-activity-list article strong,
+.app-shell[data-theme="dark"] .premium-screen-total strong,
+.app-shell[data-theme="dark"] .premium-wellbeing-metrics strong,
+.app-shell[data-theme="dark"] .premium-focus-ring strong,
+.app-shell[data-theme="dark"] .wellbeing-stat-grid strong,
+.app-shell[data-theme="dark"] .wellbeing-period-summary strong { color:#edf1ed; }
+.app-shell[data-theme="dark"] .premium-focus-task select,
+.app-shell[data-theme="dark"] .wellbeing-history-bar input { border-color:#414a48; color:#edf1ed; background:#1b2222; }

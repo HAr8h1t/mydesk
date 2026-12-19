@@ -49,6 +49,7 @@ let focusShieldEnabled = false
 let lastTrackedProcess
 let focusShieldCandidate
 let databaseMaintenance = false
+let trackingEnabled = true
 let pendingDatabaseOperations = 0
 const pendingOperationWaiters = []
 
@@ -66,7 +67,9 @@ async function openStores() {
   noteStore = new NoteStore(databasePath)
   focusStore = new FocusStore(databasePath)
   settingsStore = new SettingsStore(databasePath)
-  focusShieldEnabled = settingsStore.load().focusShieldEnabled
+  const settings = settingsStore.load()
+  focusShieldEnabled = settings.focusShieldEnabled
+  trackingEnabled = settings.trackingEnabled
   focusShieldCandidate = undefined
   updateTitleBarTheme(settingsStore.load().theme)
   alarmToneService = new AlarmToneService(path.join(app.getPath('userData'), 'alarm-tones'))
@@ -208,6 +211,7 @@ function startForegroundWindowHelper() {
 }
 
 function startWellbeingTracking() {
+  if (!trackingEnabled) return
   startForegroundWindowHelper()
   wellbeingInterval = setInterval(() => {
     if (databaseMaintenance || !wellbeingStore || !foregroundWindow) return
@@ -233,6 +237,16 @@ function startWellbeingTracking() {
       if (!window.isDestroyed()) window.webContents.send('wellbeing:updated', { dateKey: todayKey })
     })
   }, 5000)
+}
+
+function stopWellbeingTracking() {
+  clearInterval(wellbeingInterval)
+  wellbeingInterval = undefined
+  foregroundProcess?.kill()
+  foregroundProcess = undefined
+  foregroundWindow = undefined
+  lastTrackedProcess = undefined
+  focusShieldCandidate = undefined
 }
 
 function updateFocusShield(processName, now) {
@@ -889,6 +903,14 @@ registerIpcHandler('settings:save', async (_event, key, value) => {
   const previousTone = key === 'alarm-tone' ? settingsStore.load().alarmTone : null
   const saved = settingsStore.save(key, value)
   if (key === 'theme') updateTitleBarTheme(value)
+  if (key === 'tracking-enabled') {
+    trackingEnabled = value
+    if (value) {
+      if (!wellbeingInterval && wellbeingStore) startWellbeingTracking()
+    } else {
+      stopWellbeingTracking()
+    }
+  }
   if (key === 'focus-shield-enabled') {
     focusShieldEnabled = value
     focusShieldCandidate = undefined
@@ -912,6 +934,20 @@ registerIpcHandler('app:set-login-item-settings', (_event, openAtLogin) => {
 })
 registerIpcHandler('wellbeing:summary', (_event, dateKey) => {
   return wellbeingStore.summary(dateKey)
+})
+registerIpcHandler('wellbeing:range', (_event, startKey, endKey) => {
+  return wellbeingStore.range(startKey, endKey)
+})
+registerIpcHandler('wellbeing:history', (_event, startKey, endKey) => {
+  return wellbeingStore.history(startKey, endKey)
+})
+registerIpcHandler('wellbeing:delete-date', (_event, dateKey) => {
+  wellbeingStore.deleteDate(dateKey)
+  return wellbeingStore.history(dateKey, dateKey)
+})
+registerIpcHandler('wellbeing:delete-range', (_event, startKey, endKey) => {
+  wellbeingStore.deleteRange(startKey, endKey)
+  return wellbeingStore.history(startKey, endKey)
 })
 registerIpcHandler('wellbeing:set-app-category', (_event, processName, category) => {
   wellbeingStore.setAppCategory(processName, category)

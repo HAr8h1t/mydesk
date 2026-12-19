@@ -16,6 +16,7 @@ import {
 import SyncAccountPanel from './components/SyncAccountPanel.jsx'
 import NotesView from './features/notes/NotesView.jsx'
 import StudioDashboard from './features/dashboard/StudioDashboard.jsx'
+import DigitalWellbeingPage from './features/wellbeing/DigitalWellbeingPage.jsx'
 
 const initialTasks = [
   { id: createId(), title: 'Review weekly priorities', done: false },
@@ -58,6 +59,7 @@ const navigation = [
   { label: 'Reminders', icon: 'bell' },
   { label: 'Alarms', icon: 'clock' },
   { label: 'Notes', icon: 'note' },
+  { label: 'Digital Wellbeing', icon: 'spark' },
   { label: 'Password Vault', icon: 'lock' },
   { label: 'Settings', icon: 'settings' },
 ]
@@ -581,6 +583,7 @@ function App() {
   const [alarmError, setAlarmError] = useState('')
   const [activeAlarm, setActiveAlarm] = useState(null)
   const [focusShieldEnabled, setFocusShieldEnabled] = useState(() => readStorage('mydesk-focus-shield-enabled', false))
+  const [trackingEnabled, setTrackingEnabled] = useState(() => readStorage('mydesk-tracking-enabled', true))
   const [focusShieldNotice, setFocusShieldNotice] = useState('')
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   const [taskActionError, setTaskActionError] = useState('')
@@ -627,6 +630,7 @@ function App() {
       setBackupDirectory(saved.backupDirectory)
       setSoundEffectsEnabled(saved.soundEffectsEnabled === true)
       setFocusShieldEnabled(saved.focusShieldEnabled === true)
+      setTrackingEnabled(saved.trackingEnabled !== false)
       setUiSoundVolume(Number.isFinite(saved.uiSoundVolume) ? saved.uiSoundVolume : 0.25)
       setAlarmTone(saved.alarmTone || { type: 'built-in', id: 'alarm-default' })
       if (saved.hasCalendarEvents) {
@@ -1073,6 +1077,7 @@ function App() {
       if (key === 'backup-directory') setBackupDirectory(value)
       if (key === 'sound-effects-enabled') setSoundEffectsEnabled(value)
       if (key === 'focus-shield-enabled') setFocusShieldEnabled(value)
+      if (key === 'tracking-enabled') setTrackingEnabled(value)
       if (key === 'ui-sound-volume') setUiSoundVolume(value)
       if (key === 'alarm-tone') {
         setAlarmTone(value)
@@ -1872,6 +1877,15 @@ function App() {
             />
           )}
 
+          {activeView === 'Digital Wellbeing' && (
+            <DigitalWellbeingPage
+              Icon={Icon}
+              trackingEnabled={trackingEnabled}
+              onSetTrackingEnabled={value => saveSetting('tracking-enabled', value)}
+              onNavigate={setActiveView}
+            />
+          )}
+
           {activeView === 'Settings' && (
             <SettingsPage
               theme={theme}
@@ -1895,7 +1909,7 @@ function App() {
             />
           )}
 
-          {!['Dashboard', 'Tasks', 'Timeline', 'Focus', 'Calendar', 'Reminders', 'Notes', 'Alarms', 'Settings'].includes(activeView) && (
+          {!['Dashboard', 'Tasks', 'Timeline', 'Focus', 'Calendar', 'Reminders', 'Notes', 'Alarms', 'Digital Wellbeing', 'Settings'].includes(activeView) && (
             <ComingSoonPage title={activeView} />
           )}
         </div>

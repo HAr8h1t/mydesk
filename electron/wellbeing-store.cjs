@@ -40,6 +40,15 @@ class WellbeingStore {
         switches INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (date_key, hour, process_name)
       );
+      CREATE TABLE IF NOT EXISTS wellbeing_metadata (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_app_usage_daily_date
+        ON app_usage_daily (date_key, seconds DESC);
+      CREATE INDEX IF NOT EXISTS idx_app_usage_hourly_date
+        ON app_usage_hourly (date_key, hour);
+      INSERT OR IGNORE INTO wellbeing_metadata (key, value) VALUES ('schema_version', '1');
     `)
     const seedRule = this.database.prepare(`
       INSERT OR IGNORE INTO app_category_rules (process_name, category) VALUES (?, ?)
@@ -145,6 +154,116 @@ class WellbeingStore {
         UPDATE app_usage_hourly SET category = ?
         WHERE lower(process_name) = ?
       `).run(category, normalizedName)
+      this.database.exec('COMMIT')
+    } catch (error) {
+      this.database.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  history(startKey, endKey) {
+    if (!isDateKey(startKey) || !isDateKey(endKey)) throw new TypeError('A valid wellbeing history range is required.')
+    if (startKey > endKey) throw new TypeError('The wellbeing history start date must precede the end date.')
+    const rows = this.database.prepare(`
+      SELECT date_key AS dateKey,
+        SUM(seconds) AS totalSeconds,
+        COUNT(*) AS appCount,
+        MAX(updated_at) AS updatedAt
+      FROM app_usage_daily
+      WHERE date_key >= ? AND date_key <= ?
+      GROUP BY date_key
+      ORDER BY date_key DESC
+    `).all(startKey, endKey)
+    const switches = this.database.prepare(`
+      SELECT date_key AS dateKey, SUM(switches) AS totalSwitches
+      FROM app_usage_hourly
+      WHERE date_key >= ? AND date_key <= ?
+      GROUP BY date_key
+    `).all(startKey, endKey)
+    const switchMap = new Map(switches.map(row => [row.dateKey, row.totalSwitches]))
+    return rows.map(row => ({
+      dateKey: row.dateKey,
+      totalSeconds: row.totalSeconds,
+      appCount: row.appCount,
+      totalSwitches: switchMap.get(row.dateKey) || 0,
+      status: row.totalSeconds >= 15 * 60 && row.appCount >= 2 ? 'complete' : 'partial',
+      updatedAt: row.updatedAt,
+    }))
+  }
+
+  range(startKey, endKey) {
+    if (!isDateKey(startKey) || !isDateKey(endKey)) throw new TypeError('A valid wellbeing date range is required.')
+    if (startKey > endKey) throw new TypeError('The wellbeing range start date must precede the end date.')
+    const dates = this.history(startKey, endKey)
+    const dateMap = new Map(dates.map(row => [row.dateKey, row]))
+    const categories = this.database.prepare(`
+      SELECT category, SUM(seconds) AS seconds
+      FROM app_usage_daily
+      WHERE date_key >= ? AND date_key <= ?
+      GROUP BY category
+      ORDER BY seconds DESC
+    `).all(startKey, endKey).map(row => ({ category: row.category, seconds: row.seconds }))
+    const apps = this.database.prepare(`
+      SELECT process_name AS processName, app_name AS appName, category, SUM(seconds) AS seconds
+      FROM app_usage_daily
+      WHERE date_key >= ? AND date_key <= ?
+      GROUP BY process_name, app_name, category
+      ORDER BY seconds DESC
+      LIMIT 100
+    `).all(startKey, endKey).map(row => ({
+      processName: row.processName,
+      appName: row.appName,
+      category: row.category,
+      seconds: row.seconds,
+    }))
+    const byHour = this.database.prepare(`
+      SELECT hour, category, SUM(seconds) AS seconds, SUM(switches) AS switches
+      FROM app_usage_hourly
+      WHERE date_key >= ? AND date_key <= ?
+      GROUP BY hour, category
+      ORDER BY hour, category
+    `).all(startKey, endKey).map(row => ({
+      hour: row.hour,
+      category: row.category,
+      seconds: row.seconds,
+      switches: row.switches,
+    }))
+    const totalSeconds = categories.reduce((total, row) => total + row.seconds, 0)
+    const totalSwitches = byHour.reduce((total, row) => total + row.switches, 0)
+    return {
+      startKey,
+      endKey,
+      dates,
+      dateMap: Object.fromEntries(dateMap),
+      totalSeconds,
+      byCategory: categories,
+      apps,
+      byHour,
+      totalSwitches,
+    }
+  }
+
+  deleteDate(dateKey) {
+    if (!isDateKey(dateKey)) throw new TypeError('A valid wellbeing date is required.')
+    this.database.exec('BEGIN IMMEDIATE')
+    try {
+      this.database.prepare('DELETE FROM app_usage_daily WHERE date_key = ?').run(dateKey)
+      this.database.prepare('DELETE FROM app_usage_hourly WHERE date_key = ?').run(dateKey)
+      this.database.exec('COMMIT')
+    } catch (error) {
+      this.database.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  deleteRange(startKey, endKey) {
+    if (!isDateKey(startKey) || !isDateKey(endKey) || startKey > endKey) {
+      throw new TypeError('A valid wellbeing deletion range is required.')
+    }
+    this.database.exec('BEGIN IMMEDIATE')
+    try {
+      this.database.prepare('DELETE FROM app_usage_daily WHERE date_key >= ? AND date_key <= ?').run(startKey, endKey)
+      this.database.prepare('DELETE FROM app_usage_hourly WHERE date_key >= ? AND date_key <= ?').run(startKey, endKey)
       this.database.exec('COMMIT')
     } catch (error) {
       this.database.exec('ROLLBACK')

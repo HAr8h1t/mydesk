@@ -16,6 +16,10 @@ contextBridge.exposeInMainWorld('mydesk', {
 
   wellbeing: {
     getSummary: dateKey => ipcRenderer.invoke('wellbeing:summary', dateKey),
+    getRange: (startKey, endKey) => ipcRenderer.invoke('wellbeing:range', startKey, endKey),
+    getHistory: (startKey, endKey) => ipcRenderer.invoke('wellbeing:history', startKey, endKey),
+    deleteDate: dateKey => ipcRenderer.invoke('wellbeing:delete-date', dateKey),
+    deleteRange: (startKey, endKey) => ipcRenderer.invoke('wellbeing:delete-range', startKey, endKey),
     setAppCategory: (processName, category) => ipcRenderer.invoke('wellbeing:set-app-category', processName, category),
     onUpdated: callback => {
       const listener = (_event, payload) => callback(payload)
