@@ -144,6 +144,8 @@ contextBridge.exposeInMainWorld('mydesk', {
     deleteScheduled: id => ipcRenderer.invoke('focus:delete-scheduled', id),
     start: session => ipcRenderer.invoke('focus:start', session),
     finish: (id, discard = false) => ipcRenderer.invoke('focus:finish', id, discard),
+    pause: id => ipcRenderer.invoke('focus:pause', id),
+    resume: id => ipcRenderer.invoke('focus:resume', id),
     recordManual: session => ipcRenderer.invoke('focus:record-manual', session),
     history: (startAt, endAt) => ipcRenderer.invoke('focus:history', startAt, endAt),
     summary: (startAt, endAt) => ipcRenderer.invoke('focus:summary', startAt, endAt),
@@ -151,6 +153,11 @@ contextBridge.exposeInMainWorld('mydesk', {
       const listener = (_event, session) => callback(session)
       ipcRenderer.on('focus:completed', listener)
       return () => ipcRenderer.removeListener('focus:completed', listener)
+    },
+    onUpdated: callback => {
+      const listener = (_event, session) => callback(session)
+      ipcRenderer.on('focus:updated', listener)
+      return () => ipcRenderer.removeListener('focus:updated', listener)
     },
     onShortcutStart: callback => {
       focusShortcutCallback = callback

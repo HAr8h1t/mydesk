@@ -3,23 +3,40 @@ const { Notification } = require('electron')
 const maxTimerDelay = 2_147_000_000
 
 class FocusScheduler {
-  constructor(store, getWindows, onCompleted = () => {}) {
+  constructor(store, getWindows, onCompleted = () => {}, {
+    shouldNotify = () => true,
+    onNotificationClick = () => {},
+  } = {}) {
     this.store = store
     this.getWindows = getWindows
     this.onCompleted = onCompleted
+    this.shouldNotify = shouldNotify
+    this.onNotificationClick = onNotificationClick
     this.timer = null
+    this.heartbeat = null
     this.stopped = false
   }
 
   start() {
     this.stopped = false
+    if (!this.heartbeat) {
+      this.heartbeat = setInterval(() => {
+        try {
+          this.store.touchActive()
+        } catch (error) {
+          this.reportError(`The active focus session heartbeat could not be saved: ${error.message}`)
+        }
+      }, 15_000)
+    }
     this.refresh()
   }
 
   stop() {
     this.stopped = true
     if (this.timer) clearTimeout(this.timer)
+    if (this.heartbeat) clearInterval(this.heartbeat)
     this.timer = null
+    this.heartbeat = null
   }
 
   refresh() {
@@ -27,7 +44,7 @@ class FocusScheduler {
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
     const active = this.store.active()
-    if (!active) return
+    if (!active || active.pausedAt) return
     const endAt = Date.parse(active.plannedEndAt)
     if (!Number.isFinite(endAt)) {
       this.reportError('The active focus session has an invalid end time.')
@@ -39,7 +56,7 @@ class FocusScheduler {
   completeDue() {
     this.timer = null
     const active = this.store.active()
-    if (!active || Date.parse(active.plannedEndAt) > Date.now()) {
+    if (!active || active.pausedAt || Date.parse(active.plannedEndAt) > Date.now()) {
       this.refresh()
       return
     }
@@ -70,12 +87,22 @@ class FocusScheduler {
   }
 
   notify(title, body) {
+    let enabled
+    try {
+      enabled = this.shouldNotify()
+    } catch (error) {
+      this.reportError(`Focus notification preferences could not be loaded: ${error.message}`)
+      return
+    }
+    if (!enabled) return
     if (!Notification.isSupported()) {
       this.reportError('Desktop notifications are not supported; your focus session was still saved.')
       return
     }
     try {
-      new Notification({ title, body }).show()
+      const notification = new Notification({ title, body })
+      notification.on('click', this.onNotificationClick)
+      notification.show()
     } catch (error) {
       this.reportError(`Could not show the focus notification: ${error.message}`)
     }

@@ -145,6 +145,15 @@ async function openStores() {
     () => {
       reconcileSyncType('focus-session')
       reconcileSyncType('task')
+      broadcastFocusState()
+      broadcastDataChanged(['focus-session', 'task'])
+    },
+    {
+      shouldNotify: () => settingsStore.load().focusNotificationsEnabled,
+      onNotificationClick: () => {
+        if (focusStore.active()) sendMainWindowEvent('focus:show-requested')
+        else showMainWindow()
+      },
     },
   )
   backupScheduler = new BackupScheduler(
@@ -153,6 +162,18 @@ async function openStores() {
     () => BrowserWindow.getAllWindows(),
     path.join(app.getPath('userData'), 'backups'),
   )
+  const recoveredSession = focusStore.interruptActive(new Date(), true)
+  if (recoveredSession) {
+    reconcileSyncType('focus-session')
+    reconcileSyncType('task')
+    console.warn(`Recovered a focus session after application exit (${recoveredSession.status}).`)
+    if (recoveredSession.status === 'interrupted') {
+      notifyFocus(
+        'Focus session interrupted',
+        `MyDesk stopped while you were focusing. ${Math.floor(recoveredSession.durationSeconds / 60)} minutes were recorded.`,
+      )
+    }
+  }
   reconcileLocalData()
 }
 
@@ -515,6 +536,38 @@ function broadcastDataChanged(entityTypes) {
   BrowserWindow.getAllWindows().forEach(window => {
     if (!window.isDestroyed()) window.webContents.send('sync:updated', { entityTypes })
   })
+}
+
+function broadcastFocusState() {
+  const active = focusStore?.active() || null
+  BrowserWindow.getAllWindows().forEach(window => {
+    if (!window.isDestroyed()) window.webContents.send('focus:updated', active)
+  })
+}
+
+function notifyFocus(title, body) {
+  let enabled
+  try {
+    enabled = settingsStore?.load().focusNotificationsEnabled
+  } catch (error) {
+    console.error(`Focus notification preferences could not be loaded: ${error.message}`)
+    return
+  }
+  if (!enabled) return
+  if (!Notification.isSupported()) {
+    console.error(`Desktop notifications are unavailable; ${title.toLowerCase()} was not shown.`)
+    return
+  }
+  try {
+    const notification = new Notification({ title, body })
+    notification.on('click', () => {
+      if (focusStore?.active()) sendMainWindowEvent('focus:show-requested')
+      else showMainWindow()
+    })
+    notification.show()
+  } catch (error) {
+    console.error(`Could not show the focus notification "${title}": ${error.message}`)
+  }
 }
 
 const attachmentTypes = {
@@ -1089,6 +1142,8 @@ registerIpcHandler('wellbeing:set-app-category', (_event, processName, category)
       }, now)
       reconcileSyncType('focus-session')
       focusScheduler.refresh()
+      notifyFocus('Focus session started', `Your ${targetMinutes}-minute session is underway.`)
+      broadcastFocusState()
       broadcastDataChanged(['focus-session'])
       return { ok: true, message: `Started ${targetMinutes} minutes of focus.` }
     }
@@ -1164,14 +1219,39 @@ registerIpcHandler('focus:start', (_event, session) => {
   const started = focusStore.start(session)
   reconcileSyncType('focus-session')
   focusScheduler.refresh()
+  notifyFocus(
+    started.mode === 'break' ? 'Break started' : 'Focus session started',
+    started.taskTitle || `Your ${started.targetMinutes}-minute session is underway.`,
+  )
+  broadcastFocusState()
   return started
 })
 registerIpcHandler('focus:finish', (_event, id, discard) => {
+  if (typeof id !== 'string' || !id || id.length > 120 || typeof discard !== 'boolean') {
+    throw new TypeError('A focus session id and end choice are required.')
+  }
   const finished = focusStore.finish(id, new Date(), Boolean(discard))
   reconcileSyncType('focus-session')
   reconcileSyncType('task')
   focusScheduler.refresh()
+  if (finished?.status === 'cancelled') notifyFocus('Focus session cancelled', 'The session was cancelled and not counted as completed work.')
+  broadcastFocusState()
+  broadcastDataChanged(['focus-session', 'task'])
   return finished
+})
+registerIpcHandler('focus:pause', (_event, id) => {
+  if (typeof id !== 'string' || !id || id.length > 120) throw new TypeError('A focus session id is required.')
+  const paused = focusStore.pause(id)
+  focusScheduler.refresh()
+  broadcastFocusState()
+  return paused
+})
+registerIpcHandler('focus:resume', (_event, id) => {
+  if (typeof id !== 'string' || !id || id.length > 120) throw new TypeError('A focus session id is required.')
+  const resumed = focusStore.resume(id)
+  focusScheduler.refresh()
+  broadcastFocusState()
+  return resumed
 })
 registerIpcHandler('focus:record-manual', (_event, session) => {
   const saved = focusStore.recordManual(session)
@@ -1522,7 +1602,17 @@ app.whenReady().then(async () => {
   })
 
   app.on('before-quit', () => {
+    if (app.isQuitting) return
     app.isQuitting = true
+    try {
+      const interrupted = focusStore?.interruptActive(new Date())
+      if (interrupted) {
+        reconcileSyncType('focus-session')
+        reconcileSyncType('task')
+      }
+    } catch (error) {
+      console.error(`The active focus session could not be finalized before quitting: ${error.message}`)
+    }
     shortcutManager?.unregisterAll()
     closeStores()
   })

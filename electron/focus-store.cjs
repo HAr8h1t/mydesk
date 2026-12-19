@@ -1,6 +1,28 @@
 const { DatabaseSync } = require('node:sqlite')
 
 const maxSessionMinutes = 240
+const focusTableSql = tableName => `
+  CREATE TABLE ${tableName} (
+    id TEXT PRIMARY KEY,
+    mode TEXT NOT NULL CHECK (mode IN ('focus', 'break')),
+    task_id TEXT NOT NULL DEFAULT '',
+    task_title TEXT NOT NULL DEFAULT '',
+    project TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT 'Other',
+    started_at TEXT NOT NULL,
+    planned_end_at TEXT NOT NULL DEFAULT '',
+    ended_at TEXT NOT NULL DEFAULT '',
+    target_minutes INTEGER NOT NULL,
+    duration_seconds INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL CHECK (status IN ('active', 'completed', 'discarded', 'cancelled', 'interrupted')),
+    source TEXT NOT NULL CHECK (source IN ('timer', 'manual')),
+    active_started_at TEXT NOT NULL DEFAULT '',
+    paused_at TEXT NOT NULL DEFAULT '',
+    paused_remaining_seconds INTEGER NOT NULL DEFAULT 0,
+    elapsed_seconds INTEGER NOT NULL DEFAULT 0,
+    last_active_at TEXT NOT NULL DEFAULT ''
+  );
+`
 
 function isValidTimestamp(value) {
   return typeof value === 'string' && Number.isFinite(Date.parse(value))
@@ -36,32 +58,79 @@ class FocusStore {
         ended_at TEXT NOT NULL DEFAULT '',
         target_minutes INTEGER NOT NULL,
         duration_seconds INTEGER NOT NULL DEFAULT 0,
-        status TEXT NOT NULL CHECK (status IN ('active', 'completed', 'discarded')),
+        status TEXT NOT NULL CHECK (status IN ('active', 'completed', 'discarded', 'cancelled', 'interrupted')),
         source TEXT NOT NULL CHECK (source IN ('timer', 'manual'))
       );
+      CREATE TABLE IF NOT EXISTS scheduled_focus_blocks (
+        id TEXT PRIMARY KEY,
+        scheduled_at TEXT NOT NULL,
+        payload TEXT NOT NULL
+      );
+    `)
+    const columns = new Set(this.database.prepare('PRAGMA table_info(focus_sessions)').all().map(row => row.name))
+    for (const [name, definition] of [
+      ['active_started_at', "TEXT NOT NULL DEFAULT ''"],
+      ['paused_at', "TEXT NOT NULL DEFAULT ''"],
+      ['paused_remaining_seconds', 'INTEGER NOT NULL DEFAULT 0'],
+      ['elapsed_seconds', 'INTEGER NOT NULL DEFAULT 0'],
+      ['last_active_at', "TEXT NOT NULL DEFAULT ''"],
+    ]) {
+      if (!columns.has(name)) this.database.exec(`ALTER TABLE focus_sessions ADD COLUMN ${name} ${definition}`)
+    }
+    const schema = this.database.prepare(`
+      SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'focus_sessions'
+    `).get()?.sql || ''
+    if (!schema.includes("'cancelled'") || !schema.includes("'interrupted'")) {
+      this.database.exec('BEGIN IMMEDIATE')
+      try {
+        this.database.exec(focusTableSql('focus_sessions_migrating'))
+        this.database.exec(`
+          INSERT INTO focus_sessions_migrating (
+            id, mode, task_id, task_title, project, category, started_at, planned_end_at,
+            ended_at, target_minutes, duration_seconds, status, source, active_started_at,
+            paused_at, paused_remaining_seconds, elapsed_seconds, last_active_at
+          )
+          SELECT id, mode, task_id, task_title, project, category, started_at, planned_end_at,
+            ended_at, target_minutes, duration_seconds, status, source, active_started_at,
+            paused_at, paused_remaining_seconds, elapsed_seconds, last_active_at
+          FROM focus_sessions
+        `)
+        this.database.exec('DROP TABLE focus_sessions')
+        this.database.exec('ALTER TABLE focus_sessions_migrating RENAME TO focus_sessions')
+        this.database.exec('COMMIT')
+      } catch (error) {
+        this.database.exec('ROLLBACK')
+        throw error
+      }
+    }
+    this.database.exec(`
       CREATE UNIQUE INDEX IF NOT EXISTS idx_focus_single_active
         ON focus_sessions (status) WHERE status = 'active';
       CREATE INDEX IF NOT EXISTS idx_focus_started_at
         ON focus_sessions (started_at, status);
       CREATE INDEX IF NOT EXISTS idx_focus_task_started
         ON focus_sessions (task_id, started_at);
-      CREATE TABLE IF NOT EXISTS scheduled_focus_blocks (
-        id TEXT PRIMARY KEY,
-        scheduled_at TEXT NOT NULL,
-        payload TEXT NOT NULL
-      );
       CREATE INDEX IF NOT EXISTS idx_scheduled_focus_time
         ON scheduled_focus_blocks (scheduled_at);
     `)
   }
 
-  active() {
-    return this.database.prepare(`
+  active(now = new Date()) {
+    const session = this.database.prepare(`
       SELECT id, mode, task_id AS taskId, task_title AS taskTitle, project, category,
         started_at AS startedAt, planned_end_at AS plannedEndAt, target_minutes AS targetMinutes,
-        status, source
+        status, source, active_started_at AS activeStartedAt, paused_at AS pausedAt,
+        paused_remaining_seconds AS pausedRemainingSeconds, elapsed_seconds AS elapsedSeconds,
+        last_active_at AS lastActiveAt
       FROM focus_sessions WHERE status = 'active' LIMIT 1
-    `).get() || null
+    `).get()
+    if (!session) return null
+    return {
+      ...session,
+      remainingSeconds: session.pausedAt
+        ? session.pausedRemainingSeconds
+        : Math.max(0, Math.ceil((Date.parse(session.plannedEndAt) - now.getTime()) / 1000)),
+    }
   }
 
   scheduled() {
@@ -156,27 +225,110 @@ class FocusStore {
       session.plannedEndAt,
       session.targetMinutes,
     )
+    this.database.prepare(`
+      UPDATE focus_sessions SET active_started_at = ?, last_active_at = ? WHERE id = ?
+    `).run(startedAt, startedAt, session.id)
     return session
   }
 
   finish(id, now = new Date(), discard = false) {
     const row = this.database.prepare(`
       SELECT id, mode, task_id AS taskId, task_title AS taskTitle, project, category,
-        started_at AS startedAt, planned_end_at AS plannedEndAt, target_minutes AS targetMinutes
+        started_at AS startedAt, planned_end_at AS plannedEndAt, target_minutes AS targetMinutes,
+        active_started_at AS activeStartedAt, paused_at AS pausedAt,
+        elapsed_seconds AS elapsedSeconds
       FROM focus_sessions WHERE id = ? AND status = 'active'
     `).get(id)
     if (!row) return null
     const endedAt = now.toISOString()
-    const durationSeconds = discard
-      ? 0
-      : Math.max(0, Math.floor((now.getTime() - Date.parse(row.startedAt)) / 1000))
-    const status = discard ? 'discarded' : 'completed'
+    const durationSeconds = discard ? 0 : this.elapsedSeconds(row, now)
+    const status = discard ? 'cancelled' : 'completed'
+    return this.finishActiveRow(row, endedAt, durationSeconds, status)
+  }
+
+  pause(id, now = new Date()) {
+    const row = this.database.prepare(`
+      SELECT id, planned_end_at AS plannedEndAt, paused_at AS pausedAt,
+        active_started_at AS activeStartedAt, elapsed_seconds AS elapsedSeconds
+      FROM focus_sessions WHERE id = ? AND status = 'active'
+    `).get(id)
+    if (!row) return null
+    if (row.pausedAt) return this.active(now)
+    if (!Number.isFinite(Date.parse(row.activeStartedAt)) || !Number.isFinite(Date.parse(row.plannedEndAt))) {
+      throw new Error('The active focus session has invalid timestamps and cannot be paused.')
+    }
+    const elapsedSeconds = this.elapsedSeconds(row, now)
+    const remainingSeconds = Math.max(0, Math.ceil((Date.parse(row.plannedEndAt) - now.getTime()) / 1000))
+    this.database.prepare(`
+      UPDATE focus_sessions SET paused_at = ?, paused_remaining_seconds = ?, elapsed_seconds = ?,
+        active_started_at = '', last_active_at = ?
+      WHERE id = ? AND status = 'active'
+    `).run(now.toISOString(), remainingSeconds, elapsedSeconds, now.toISOString(), id)
+    return this.active(now)
+  }
+
+  resume(id, now = new Date()) {
+    const row = this.database.prepare(`
+      SELECT paused_at AS pausedAt, paused_remaining_seconds AS pausedRemainingSeconds
+      FROM focus_sessions WHERE id = ? AND status = 'active'
+    `).get(id)
+    if (!row) return null
+    if (!row.pausedAt) return this.active(now)
+    const plannedEndAt = new Date(now.getTime() + row.pausedRemainingSeconds * 1000).toISOString()
+    this.database.prepare(`
+      UPDATE focus_sessions SET planned_end_at = ?, active_started_at = ?, paused_at = '',
+        paused_remaining_seconds = 0, last_active_at = ?
+      WHERE id = ? AND status = 'active'
+    `).run(plannedEndAt, now.toISOString(), now.toISOString(), id)
+    return this.active(now)
+  }
+
+  touchActive(now = new Date()) {
+    return this.database.prepare(`
+      UPDATE focus_sessions SET last_active_at = ?
+      WHERE status = 'active' AND paused_at = ''
+    `).run(now.toISOString()).changes > 0
+  }
+
+  interruptActive(now = new Date(), recover = false) {
+    const row = this.database.prepare(`
+      SELECT id, mode, task_id AS taskId, task_title AS taskTitle, project, category,
+        started_at AS startedAt, planned_end_at AS plannedEndAt, target_minutes AS targetMinutes,
+        active_started_at AS activeStartedAt, paused_at AS pausedAt,
+        elapsed_seconds AS elapsedSeconds, last_active_at AS lastActiveAt
+      FROM focus_sessions WHERE status = 'active' LIMIT 1
+    `).get()
+    if (!row) return null
+    let endedAt = now
+    if (recover) {
+      const lastKnown = row.pausedAt || row.lastActiveAt || row.activeStartedAt || row.startedAt
+      endedAt = new Date(Math.min(now.getTime(), Math.max(Date.parse(row.startedAt), Date.parse(lastKnown))))
+    }
+    const completedByDeadline = !row.pausedAt && Date.parse(row.plannedEndAt) <= endedAt.getTime()
+    if (completedByDeadline) endedAt = new Date(row.plannedEndAt)
+    const status = completedByDeadline ? 'completed' : 'interrupted'
+    const durationSeconds = this.elapsedSeconds(row, endedAt)
+    const finished = this.finishActiveRow(row, endedAt.toISOString(), durationSeconds, status)
+    return { ...finished, recovered: recover }
+  }
+
+  elapsedSeconds(row, now) {
+    const savedSeconds = Number(row.elapsedSeconds) || 0
+    if (row.pausedAt) return savedSeconds
+    const activeStartedAt = Date.parse(row.activeStartedAt || row.startedAt)
+    if (!Number.isFinite(activeStartedAt)) {
+      throw new Error('The active focus session has an invalid start time.')
+    }
+    return savedSeconds + Math.max(0, Math.floor((now.getTime() - activeStartedAt) / 1000))
+  }
+
+  finishActiveRow(row, endedAt, durationSeconds, status) {
     this.database.exec('BEGIN IMMEDIATE')
     try {
       this.database.prepare(`
         UPDATE focus_sessions SET ended_at = ?, duration_seconds = ?, status = ? WHERE id = ?
-      `).run(endedAt, durationSeconds, status, id)
-      const task = status === 'completed' && row.mode === 'focus'
+      `).run(endedAt, durationSeconds, status, row.id)
+      const task = ['completed', 'interrupted'].includes(status) && row.mode === 'focus'
         ? this.addTaskActualMinutes(row.taskId, durationSeconds)
         : null
       this.database.exec('COMMIT')
@@ -304,9 +456,9 @@ class FocusStore {
     if (entityType === 'focus-session') {
       validateSessionDetails(payload)
       if (!isValidTimestamp(payload.startedAt)
-        || !['completed', 'discarded'].includes(payload.status)
+        || !['completed', 'discarded', 'cancelled', 'interrupted'].includes(payload.status)
         || !['timer', 'manual'].includes(payload.source)
-        || (payload.endedAt && !isValidTimestamp(payload.endedAt))
+        || !isValidTimestamp(payload.endedAt)
         || !Number.isInteger(payload.durationSeconds) || payload.durationSeconds < 0) {
         throw new TypeError('The remote focus session is invalid.')
       }
@@ -357,7 +509,7 @@ class FocusStore {
     const rows = this.database.prepare(`
       SELECT category, SUM(duration_seconds) AS seconds
       FROM focus_sessions
-      WHERE mode = 'focus' AND status = 'completed' AND started_at >= ? AND started_at < ?
+      WHERE mode = 'focus' AND status IN ('completed', 'interrupted') AND started_at >= ? AND started_at < ?
       GROUP BY category ORDER BY seconds DESC
     `).all(startAt, endAt)
     return {

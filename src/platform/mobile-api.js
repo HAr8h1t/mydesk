@@ -813,7 +813,7 @@ function createMobileApi({ database, files, share, notifications, idFactory = cr
       Date.parse(session.startedAt) >= Date.parse(startAt)
       && Date.parse(session.startedAt) < Date.parse(endAt)
       && session.mode === 'focus'
-      && session.status === 'completed'
+      && ['completed', 'interrupted'].includes(session.status)
     ))
     const categories = new Map()
     for (const session of rowsInRange) {

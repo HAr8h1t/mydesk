@@ -412,9 +412,17 @@ function timelineActivities(date, tasks, events, notes, history, reminders, alar
         title: session.mode === 'break' ? 'Break session' : session.taskTitle || 'Focus session',
         time: formatClock(session.startedAt),
         sortTime: localTimeKey(session.startedAt),
-        status: session.status === 'completed' ? 'completed' : 'pending',
+        status: session.status === 'completed'
+          ? 'completed'
+          : session.status === 'interrupted'
+            ? 'interrupted'
+            : session.status === 'cancelled'
+              ? 'cancelled'
+              : 'pending',
         detail: [
-          session.status === 'completed' ? `${duration} min` : `${session.targetMinutes} min planned`,
+          ['completed', 'interrupted'].includes(session.status)
+            ? `${duration} min${session.status === 'interrupted' ? ' before interruption' : ''}`
+            : session.status === 'cancelled' ? 'Cancelled' : `${session.targetMinutes} min planned`,
           session.category,
         ].filter(Boolean).join(' · '),
       })
@@ -698,10 +706,12 @@ function App() {
           : task))
       }
     })
+    const unsubscribeUpdated = database.onUpdated?.(session => setActiveFocus(session))
     const unsubscribeError = database.onError(message => setFocusError(message))
     return () => {
       active = false
       unsubscribeCompleted()
+      unsubscribeUpdated?.()
       unsubscribeError()
     }
   }, [])
@@ -2139,7 +2149,9 @@ function Dashboard({
   const topApps = [...(wellbeingSummary?.apps || [])].sort((left, right) => right.seconds - left.seconds).slice(0, 3)
   const longestAppSeconds = topApps[0]?.seconds || 0
   const secondsRemaining = activeFocus
-    ? Math.max(0, Math.ceil((Date.parse(activeFocus.plannedEndAt) - now.getTime()) / 1000))
+    ? activeFocus.pausedAt
+      ? activeFocus.pausedRemainingSeconds
+      : Math.max(0, Math.ceil((Date.parse(activeFocus.plannedEndAt) - now.getTime()) / 1000))
     : 0
   const greetingText = now.getHours() < 12 ? 'Good morning' : now.getHours() < 18 ? 'Good afternoon' : 'Good evening'
   const formattedDate = new Intl.DateTimeFormat('en', { weekday: 'long', month: 'long', day: 'numeric' }).format(now)
@@ -2752,7 +2764,9 @@ function FocusPage({ tasks, activeSession, focusShieldEnabled, onSetFocusShield,
   const selectedTask = tasks.find(task => task.id === taskId)
   const trackedTask = activeSession?.taskId ? tasks.find(task => task.id === activeSession.taskId) : selectedTask
   const remaining = activeSession
-    ? Math.max(0, Math.ceil((Date.parse(activeSession.plannedEndAt) - now) / 1000))
+    ? activeSession.pausedAt
+      ? activeSession.pausedRemainingSeconds
+      : Math.max(0, Math.ceil((Date.parse(activeSession.plannedEndAt) - now) / 1000))
     : duration * 60
   const progress = activeSession
     ? Math.min(100, Math.max(0, 100 - remaining / (activeSession.targetMinutes * 60) * 100))
@@ -2888,7 +2902,7 @@ function FocusPage({ tasks, activeSession, focusShieldEnabled, onSetFocusShield,
 
       <section className="focus-session-grid">
         <article className="focus-session-card surface-card">
-          <div className="focus-session-heading"><span className="focus-session-icon"><Icon name="clock" size={20} /></span><div><p className="eyebrow">{activeSession ? 'SESSION IN PROGRESS' : 'POMODORO TIMER'}</p><h2>{activeSession ? (activeSession.mode === 'break' ? 'Take a breather' : activeSession.taskTitle || 'Stay with it') : 'Set your next focus'}</h2></div></div>
+          <div className="focus-session-heading"><span className="focus-session-icon"><Icon name="clock" size={20} /></span><div><p className="eyebrow">{activeSession ? activeSession.pausedAt ? 'SESSION PAUSED' : 'SESSION IN PROGRESS' : 'POMODORO TIMER'}</p><h2>{activeSession ? (activeSession.mode === 'break' ? 'Take a breather' : activeSession.taskTitle || 'Stay with it') : 'Set your next focus'}</h2></div></div>
           <div className={`focus-session-clock ${activeSession ? 'focus-session-clock-active' : ''}`} aria-live="polite">
             {String(Math.floor(remaining / 60)).padStart(2, '0')}:{String(remaining % 60).padStart(2, '0')}
           </div>
@@ -3532,7 +3546,7 @@ function TimelinePage({ tasks, events, notes, reminders, alarmHistory, focusRevi
           <option value="all">All activity</option><option value="task">Tasks</option><option value="event">Events</option><option value="focus">Focus sessions</option><option value="reminder">Reminders</option><option value="alarm">Alarms</option><option value="note">Notes</option><option value="activity">Schedule changes</option>
         </select></label>
         <label className="timeline-select-label"><span>Status</span><select aria-label="Filter timeline by status" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}>
-          <option value="all">Any status</option><option value="scheduled">Scheduled</option><option value="triggered">Triggered</option><option value="pending">Pending</option><option value="completed">Completed</option><option value="postponed">Postponed</option><option value="changed">Changed</option><option value="created">Created</option>
+          <option value="all">Any status</option><option value="scheduled">Scheduled</option><option value="triggered">Triggered</option><option value="pending">Pending</option><option value="completed">Completed</option><option value="interrupted">Interrupted</option><option value="cancelled">Cancelled</option><option value="postponed">Postponed</option><option value="changed">Changed</option><option value="created">Created</option>
         </select></label>
         <button type="button" className="calendar-today timeline-compare-toggle" onClick={() => setCompareDate(value => value || dateKey(addDays(parseDateKey(selectedDate), -1)))}>{compareDate ? 'Comparing days' : 'Compare days'}</button>
       </section>

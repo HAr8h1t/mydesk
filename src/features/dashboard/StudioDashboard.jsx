@@ -152,7 +152,9 @@ export default function StudioDashboard({
   const deepWorkSeconds = wellbeingSummary?.byCategory?.find(item => item.category === 'Deep Work')?.seconds || 0
   const totalSwitches = wellbeingSummary?.totalSwitches
   const remaining = activeFocus
-    ? Math.max(0, Math.ceil((Date.parse(activeFocus.plannedEndAt) - now.getTime()) / 1000))
+    ? activeFocus.pausedAt
+      ? activeFocus.pausedRemainingSeconds
+      : Math.max(0, Math.ceil((Date.parse(activeFocus.plannedEndAt) - now.getTime()) / 1000))
     : focusPreset * 60
   const focusProgress = activeFocus
     ? Math.max(0, Math.min(100, (1 - remaining / (activeFocus.targetMinutes * 60)) * 100))
