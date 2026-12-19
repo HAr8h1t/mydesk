@@ -303,8 +303,19 @@ npm run dist
 ```
 
 The installer/build output is configured to go into the `release/`
-directory. Packaging should be tested as the project evolves, especially
-after Electron or the bundled Node.js runtime is upgraded.
+directory as `MyDesk-Setup-<version>.exe`. The NSIS installer provides
+Start Menu and desktop shortcuts and keeps application data in Electron's
+per-user `app.getPath('userData')` directory. Updating or uninstalling the
+application does not intentionally delete MyDesk's SQLite database.
+
+Release checklist:
+
+1. Run `npm test` and `npm run build`.
+2. Run `npm run dist`.
+3. Install `release/MyDesk-Setup-<version>.exe`.
+4. Launch MyDesk from the desktop or Start Menu shortcut.
+5. Verify close/reopen persistence and all main pages.
+6. Verify an upgrade preserves existing tasks and wellbeing history.
 
 ## Repository structure
 
