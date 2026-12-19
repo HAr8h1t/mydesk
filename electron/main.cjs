@@ -1600,6 +1600,7 @@ function dateStamp(date = new Date()) {
 function updateTitleBarTheme(theme, window = mainWindow) {
   const symbolColors = {
     warm: '#64748b',
+    calm: '#4d6b61',
     dark: '#e2e8f0',
     ocean: '#42677f',
     forest: '#47694e',

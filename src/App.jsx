@@ -570,7 +570,7 @@ function App() {
   const [focusTimerAlwaysOnTop, setFocusTimerAlwaysOnTop] = useState(true)
   const [settingsReady, setSettingsReady] = useState(() => !window.mydesk?.settings)
   const [settingsError, setSettingsError] = useState('')
-  const [soundEffectsEnabled, setSoundEffectsEnabled] = useState(() => readStorage('mydesk-sound-effects-enabled', false))
+  const [soundEffectsEnabled, setSoundEffectsEnabled] = useState(() => readStorage('mydesk-sound-effects-enabled', true))
   const [uiSoundVolume, setUiSoundVolume] = useState(() => readStorage('mydesk-ui-sound-volume', 0.25))
   const [alarmTone, setAlarmTone] = useState(() => readStorage('mydesk-alarm-tone', { type: 'built-in', id: 'alarm-default' }))
   const [alarmToneNotice, setAlarmToneNotice] = useState('')
@@ -667,7 +667,7 @@ function App() {
       setFocusTimerAlwaysOnTop(saved.focusTimerAlwaysOnTop !== false)
       setAutoBackupEnabled(saved.autoBackupEnabled)
       setBackupDirectory(saved.backupDirectory)
-      setSoundEffectsEnabled(saved.soundEffectsEnabled === true)
+      setSoundEffectsEnabled(saved.soundEffectsEnabled !== false)
       setFocusShieldEnabled(saved.focusShieldEnabled === true)
       setTrackingEnabled(saved.trackingEnabled !== false)
       setUiSoundVolume(Number.isFinite(saved.uiSoundVolume) ? saved.uiSoundVolume : 0.25)
@@ -1029,7 +1029,7 @@ function App() {
         }
       }
       let source = selectedTone.type === 'built-in'
-        ? `/sounds/${selectedTone.id}.wav`
+        ? `./sounds/${selectedTone.id}.wav`
         : selectedTone.dataUrl
       if (!source && selectedTone.type === 'custom' && window.mydesk?.settings?.getAlarmToneData) {
         try {
@@ -1042,7 +1042,7 @@ function App() {
       if (activeAlarmId.current !== alarm.id) return
       if (!source) {
         setAlarmToneNotice('Your personal alarm ringtone is unavailable. The built-in gentle chime will be used.')
-        source = '/sounds/alarm-default.wav'
+        source = './sounds/alarm-default.wav'
       }
       playAlarmTone(source, uiSoundVolume, true)
     })
@@ -3224,6 +3224,7 @@ function SettingsPage({
   }
   const themes = [
     { id: 'warm', label: 'Warm', description: 'Soft, familiar neutrals' },
+    { id: 'calm', label: 'Calm', description: 'Soothing ivory, misty sage & clay' },
     { id: 'dark', label: 'Dark', description: 'A quieter low-light palette' },
     { id: 'ocean', label: 'Ocean', description: 'Cool blue accents' },
     { id: 'forest', label: 'Forest', description: 'Calm green accents' },
@@ -3378,7 +3379,7 @@ function SettingsPage({
     }
     setToneError('')
     try {
-      let source = alarmTone.type === 'built-in' ? `/sounds/${alarmTone.id}.wav` : alarmTone.dataUrl
+      let source = alarmTone.type === 'built-in' ? `./sounds/${alarmTone.id}.wav` : alarmTone.dataUrl
       if (!source && window.mydesk?.settings?.getAlarmToneData) {
         source = (await window.mydesk.settings.getAlarmToneData(alarmTone.id, alarmTone.extension)).dataUrl
       }

@@ -8739,3 +8739,378 @@ body:has(.focus-timer-page) { width:100%; height:100%; min-width:0; min-height:0
 .focus-timer-page[data-theme="dark"] .focus-timer-end { border-color:#414d46; color:#e0e9e2; background:#303a35; }
 .focus-timer-page[data-theme="dark"] .focus-timer-end:hover { background:#3a4740; }
 .focus-timer-page[data-theme="dark"] .focus-timer-cancel { color:#e5afa2; }
+
+/* =====================================================================
+   DARK MODE VISIBILITY FIXES
+   Override hardcoded light backgrounds/borders across all pages & modals
+   so text is always clearly legible in dark mode.
+   ===================================================================== */
+.app-shell[data-theme="dark"] {
+  --studio-panel: #1f2626;
+  --studio-soft: #171d1d;
+  --studio-text: #e8ece8;
+  --studio-muted: #aab5ae;
+  --studio-border: #333d3b;
+  --studio-accent: #e49b7d;
+  --studio-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  color: #e8ece8;
+  background: #141919;
+  color-scheme: dark;
+}
+
+.app-shell[data-theme="dark"] .main-panel,
+.app-shell[data-theme="dark"] .page-content {
+  background: #141919;
+  color: #e8ece8;
+}
+
+.app-shell[data-theme="dark"] .surface-card,
+.app-shell[data-theme="dark"] .settings-card,
+.app-shell[data-theme="dark"] .task-manager-card,
+.app-shell[data-theme="dark"] .task-manager-item,
+.app-shell[data-theme="dark"] .task-editor-modal,
+.app-shell[data-theme="dark"] .calendar-event-modal,
+.app-shell[data-theme="dark"] .calendar-grid-card,
+.app-shell[data-theme="dark"] .calendar-event-card,
+.app-shell[data-theme="dark"] .calendar-agenda-row,
+.app-shell[data-theme="dark"] .contextual-reminder-card,
+.app-shell[data-theme="dark"] .reminder-card,
+.app-shell[data-theme="dark"] .reminder-list-card,
+.app-shell[data-theme="dark"] .reminder-editor-modal,
+.app-shell[data-theme="dark"] .alarm-card,
+.app-shell[data-theme="dark"] .alarm-editor-modal,
+.app-shell[data-theme="dark"] .alarm-ringing-card,
+.app-shell[data-theme="dark"] .notes-workspace,
+.app-shell[data-theme="dark"] .notes-sidebar,
+.app-shell[data-theme="dark"] .note-editor-panel,
+.app-shell[data-theme="dark"] .note-reader-panel,
+.app-shell[data-theme="dark"] .note-card,
+.app-shell[data-theme="dark"] .note-list-item,
+.app-shell[data-theme="dark"] .timeline-list-card,
+.app-shell[data-theme="dark"] .timeline-entry,
+.app-shell[data-theme="dark"] .timeline-group,
+.app-shell[data-theme="dark"] .focus-scheduled-card,
+.app-shell[data-theme="dark"] .premium-card,
+.app-shell[data-theme="dark"] .premium-quote,
+.app-shell[data-theme="dark"] .premium-quote-editor,
+.app-shell[data-theme="dark"] .premium-focus-card,
+.app-shell[data-theme="dark"] .premium-header-summary,
+.app-shell[data-theme="dark"] .wellbeing-tracking-toggle,
+.app-shell[data-theme="dark"] .wellbeing-history-bar,
+.app-shell[data-theme="dark"] .wellbeing-main-panel,
+.app-shell[data-theme="dark"] .wellbeing-side-panel section,
+.app-shell[data-theme="dark"] .command-palette,
+.app-shell[data-theme="dark"] .quick-capture-panel {
+  border-color: #333d3b;
+  color: #e8ece8;
+  background: #1f2626;
+}
+
+.app-shell[data-theme="dark"] .note-tint-0,
+.app-shell[data-theme="dark"] .note-tint-1,
+.app-shell[data-theme="dark"] .note-tint-2,
+.app-shell[data-theme="dark"] .note-tint-3 {
+  border-color: #36413e;
+  background: #232b2a;
+}
+
+.app-shell[data-theme="dark"] .task-search-field,
+.app-shell[data-theme="dark"] .task-subtasks,
+.app-shell[data-theme="dark"] .task-detail-pills span,
+.app-shell[data-theme="dark"] .task-blocked-note,
+.app-shell[data-theme="dark"] .task-tags span,
+.app-shell[data-theme="dark"] .filter-tabs,
+.app-shell[data-theme="dark"] .reminder-source-pill,
+.app-shell[data-theme="dark"] .alarm-history-row,
+.app-shell[data-theme="dark"] .alarm-new-profile,
+.app-shell[data-theme="dark"] .note-meta-bar,
+.app-shell[data-theme="dark"] .note-markdown pre,
+.app-shell[data-theme="dark"] .note-markdown code,
+.app-shell[data-theme="dark"] .premium-duration-options button,
+.app-shell[data-theme="dark"] .premium-focus-task select,
+.app-shell[data-theme="dark"] .premium-quote-editor header > button,
+.app-shell[data-theme="dark"] .premium-quote-editor textarea,
+.app-shell[data-theme="dark"] .wellbeing-history-bar input,
+.app-shell[data-theme="dark"] .wellbeing-stat-grid > div,
+.app-shell[data-theme="dark"] .wellbeing-history-dates button,
+.app-shell[data-theme="dark"] .wellbeing-date-shortcuts button,
+.app-shell[data-theme="dark"] .wellbeing-view-tabs,
+.app-shell[data-theme="dark"] .quick-capture-panel > input {
+  border-color: #394442;
+  color: #e4e8e4;
+  background: #171d1d;
+}
+
+.app-shell[data-theme="dark"] .filter-tabs button.filter-active,
+.app-shell[data-theme="dark"] .wellbeing-view-tabs button.active,
+.app-shell[data-theme="dark"] .wellbeing-date-shortcuts button.active,
+.app-shell[data-theme="dark"] .wellbeing-history-dates button.active,
+.app-shell[data-theme="dark"] .command-palette-results button.command-palette-first {
+  color: #f4be9f;
+  background: #2d3836;
+  border-color: #465552;
+}
+
+.app-shell[data-theme="dark"] .premium-activity-note {
+  color: #d6c8eb;
+  background: #2c2635;
+}
+
+.app-shell[data-theme="dark"] .wellbeing-record-status.complete {
+  color: #b5e0bf;
+  background: #233329;
+}
+
+.app-shell[data-theme="dark"] .wellbeing-record-status.partial {
+  color: #f0d399;
+  background: #383021;
+}
+
+.app-shell[data-theme="dark"] .wellbeing-record-status {
+  color: #c2cbc5;
+  background: #28312f;
+}
+
+.app-shell[data-theme="dark"] .task-priority.priority-low {
+  color: #b2dfc0;
+  background: #233328;
+}
+.app-shell[data-theme="dark"] .task-priority.priority-medium {
+  color: #f0d399;
+  background: #383021;
+}
+.app-shell[data-theme="dark"] .task-priority.priority-high,
+.app-shell[data-theme="dark"] .task-priority.priority-urgent {
+  color: #f6b6a5;
+  background: #3d2824;
+}
+
+.app-shell[data-theme="dark"] .empty-state h3,
+.app-shell[data-theme="dark"] .premium-quote-editor h2,
+.app-shell[data-theme="dark"] .task-manager-title,
+.app-shell[data-theme="dark"] .alarm-card strong,
+.app-shell[data-theme="dark"] .reminder-card strong,
+.app-shell[data-theme="dark"] .note-list-item strong {
+  color: #edf2ee;
+}
+
+.app-shell[data-theme="dark"] .empty-state p,
+.app-shell[data-theme="dark"] .task-manager-meta,
+.app-shell[data-theme="dark"] .note-list-item p,
+.app-shell[data-theme="dark"] .reminder-card p,
+.app-shell[data-theme="dark"] .alarm-card p {
+  color: #aab5ae;
+}
+
+.app-shell[data-theme="dark"] .command-palette mark {
+  color: #ffe3d3;
+  background: rgba(228, 155, 125, 0.28);
+}
+
+.app-shell[data-theme="dark"] .command-palette-results button:hover {
+  background: #283230;
+}
+
+.app-shell[data-theme="dark"] .task-modal-backdrop,
+.app-shell[data-theme="dark"] .command-palette-backdrop,
+.app-shell[data-theme="dark"] .alarm-ringing-backdrop,
+.app-shell[data-theme="dark"] .premium-quote-editor-backdrop {
+  background: rgba(6, 10, 10, 0.68);
+}
+
+.app-shell[data-theme="dark"] select option {
+  color: #e8ece8;
+  background: #1f2626;
+}
+
+.app-shell[data-theme="dark"] :where(input, textarea, select):focus {
+  border-color: #e49b7d;
+  outline: none;
+}
+
+.app-shell[data-theme="dark"] .topbar button,
+.app-shell[data-theme="dark"] .topbar kbd {
+  color: #d7e0db;
+  border-color: #394442;
+  background: #242d2c;
+}
+
+.app-shell[data-theme="dark"] .command-palette kbd {
+  color: #c8d2cc;
+  border-color: #3b4744;
+  background: #171d1d;
+}
+
+.focus-timer-page[data-theme="calm"] { color:#26312c; background:#f4f3ef; }
+.focus-timer-page[data-theme="calm"] .focus-timer-panel { border-color:#dde2dc; color:#26312c; background:#fcfcfa; box-shadow:0 12px 38px rgba(48,66,57,.12); }
+
+/* =====================================================================
+   CALM — PREMIUM SOOTHING APPEARANCE MODE
+   Soft ivory, misty eucalyptus sage, and muted clay highlights.
+   ===================================================================== */
+.theme-option-calm .theme-swatch {
+  background: linear-gradient(135deg, #f4f3ef, #e8eee9);
+}
+.theme-option-calm .theme-swatch i:first-child {
+  background: #fcfcfa;
+}
+.theme-option-calm .theme-swatch i:nth-child(2) {
+  background: #26312c;
+}
+.theme-option-calm .theme-swatch i:last-child {
+  background: #5c8a7b;
+}
+
+.app-shell[data-theme="calm"] {
+  --studio-panel: #fcfcfa;
+  --studio-soft: #eef2ee;
+  --studio-text: #26312c;
+  --studio-muted: #687770;
+  --studio-border: #dfe5df;
+  --studio-accent: #5c8a7b;
+  --studio-shadow: 0 12px 34px rgba(48, 66, 57, 0.055);
+  color: #26312c;
+  background:
+    radial-gradient(circle at 12% 8%, rgba(143, 174, 158, 0.16), transparent 36%),
+    radial-gradient(circle at 88% 12%, rgba(217, 192, 168, 0.16), transparent 38%),
+    linear-gradient(180deg, #f6f5f1 0%, #f1f3ef 100%);
+  color-scheme: light;
+}
+
+.app-shell[data-theme="calm"] .sidebar {
+  border-right-color: #e0e6e0;
+  background: rgba(252, 252, 250, 0.92);
+  backdrop-filter: blur(14px);
+}
+
+.app-shell[data-theme="calm"] .topbar {
+  border-bottom-color: #e0e6e0;
+  background: rgba(250, 250, 247, 0.84);
+  backdrop-filter: blur(14px);
+}
+
+.app-shell[data-theme="calm"] .surface-card,
+.app-shell[data-theme="calm"] .summary-card,
+.app-shell[data-theme="calm"] .task-entry,
+.app-shell[data-theme="calm"] .theme-option,
+.app-shell[data-theme="calm"] .task-list-card,
+.app-shell[data-theme="calm"] .calendar-grid-card,
+.app-shell[data-theme="calm"] .timeline-list-card,
+.app-shell[data-theme="calm"] .premium-quote,
+.app-shell[data-theme="calm"] .premium-card,
+.app-shell[data-theme="calm"] .wellbeing-main-panel,
+.app-shell[data-theme="calm"] .wellbeing-side-panel section {
+  border-color: #dfe5df;
+  background: rgba(252, 252, 250, 0.96);
+  box-shadow: 0 10px 30px rgba(48, 66, 57, 0.045);
+}
+
+.app-shell[data-theme="calm"] .nav-item-active,
+.app-shell[data-theme="calm"] .nav-item-active:hover {
+  color: #2f574b;
+  background: linear-gradient(90deg, rgba(92, 138, 123, 0.16), rgba(92, 138, 123, 0.06));
+}
+
+.app-shell[data-theme="calm"] .sidebar-tip,
+.app-shell[data-theme="calm"] .focus-card {
+  border-color: #dce3dd;
+  background: linear-gradient(145deg, #eef3ef, #f7f4ee);
+}
+
+.app-shell[data-theme="calm"] .brand-mark {
+  border: 1px solid rgba(151, 206, 187, 0.5);
+  color: #e9faf4;
+  background: radial-gradient(circle at 28% 22%, rgba(164, 214, 196, 0.34), transparent 58%), linear-gradient(145deg, #3e6b5e, #243e37);
+  box-shadow: inset 0 0 12px rgba(150, 214, 192, 0.2), 0 6px 14px rgba(36, 62, 55, 0.18);
+}
+
+.app-shell[data-theme="calm"] .brand-period,
+.app-shell[data-theme="calm"] .welcome-row h1 span,
+.app-shell[data-theme="calm"] .page-title-row h1 span,
+.app-shell[data-theme="calm"] .coming-soon h1 span,
+.app-shell[data-theme="calm"] .premium-dashboard-header h1 span {
+  color: #5c8a7b;
+}
+
+.app-shell[data-theme="calm"] .primary-button,
+.app-shell[data-theme="calm"] .focus-button,
+.app-shell[data-theme="calm"] .premium-focus-start {
+  color: #fff;
+  background: linear-gradient(135deg, #5c8a7b, #4c786a);
+  box-shadow: 0 6px 18px rgba(76, 120, 106, 0.22);
+}
+
+.app-shell[data-theme="calm"] .primary-button:hover,
+.app-shell[data-theme="calm"] .focus-button:hover,
+.app-shell[data-theme="calm"] .premium-focus-start:hover {
+  background: linear-gradient(135deg, #507c6d, #41685c);
+}
+
+.app-shell[data-theme="calm"] .theme-option-selected {
+  outline-color: #5c8a7b;
+}
+
+.app-shell[data-theme="calm"] .tip-icon,
+.app-shell[data-theme="calm"] .date-pill,
+.app-shell[data-theme="calm"] .summary-peach,
+.app-shell[data-theme="calm"] .summary-mint,
+.app-shell[data-theme="calm"] .summary-lavender {
+  color: #3f685a;
+  background: #e7efe9;
+}
+
+.app-shell[data-theme="calm"] .premium-focus-ring {
+  background: radial-gradient(circle, #fcfcfa 60%, transparent 62%), conic-gradient(#5c8a7b var(--focus-progress), #e2e8e2 var(--focus-progress));
+}
+
+.app-shell[data-theme="calm"] .calendar-month-day.calendar-today-cell .calendar-day-number {
+  color: #fff;
+  background: #5c8a7b;
+}
+
+.app-shell[data-theme="calm"] .calendar-view-tabs button.calendar-view-active,
+.app-shell[data-theme="calm"] .filter-tabs button.filter-active,
+.app-shell[data-theme="calm"] .wellbeing-view-tabs button.active,
+.app-shell[data-theme="calm"] .wellbeing-date-shortcuts button.active {
+  color: #2f574b;
+  background: #e7efe9;
+}
+
+.app-shell[data-theme="calm"] .eyebrow,
+.app-shell[data-theme="calm"] .premium-eyebrow,
+.app-shell[data-theme="calm"] .welcome-subtitle,
+.app-shell[data-theme="calm"] .settings-description,
+.app-shell[data-theme="calm"] .backup-folder,
+.app-shell[data-theme="calm"] .breadcrumb {
+  color: #687770;
+}
+
+.app-shell[data-theme="calm"] .sync-field,
+.app-shell[data-theme="calm"] input:not([type="checkbox"]):not([type="range"]),
+.app-shell[data-theme="calm"] textarea,
+.app-shell[data-theme="calm"] select {
+  border-color: #d7dfd8;
+  color: #26312c;
+  background: #fbfcfa;
+}
+
+.app-shell[data-theme="calm"] .sync-field:focus,
+.app-shell[data-theme="calm"] input:focus,
+.app-shell[data-theme="calm"] textarea:focus,
+.app-shell[data-theme="calm"] select:focus {
+  border-color: #5c8a7b;
+}
+
+.app-shell[data-theme="calm"] .settings-success,
+.app-shell[data-theme="calm"] .sync-success {
+  color: #2f5d4d;
+  border-color: #cdded4;
+  background: #ebf3ee;
+}
+
+.app-shell[data-theme="calm"] .avatar,
+.app-shell[data-theme="calm"] .top-avatar {
+  color: #2f574b;
+  background: linear-gradient(135deg, #e2ebe5, #f0e6da);
+}
+

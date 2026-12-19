@@ -1565,7 +1565,7 @@ function createMobileApi({ database, files, share, notifications, idFactory = cr
           autoBackupEnabled: false,
           backupDirectory: '',
           lastAutoBackupAt: '',
-          soundEffectsEnabled: settings['sound-effects-enabled'] === true,
+          soundEffectsEnabled: settings['sound-effects-enabled'] !== false,
           uiSoundVolume: Number.isFinite(settings['ui-sound-volume'])
             ? Math.min(1, Math.max(0, settings['ui-sound-volume']))
             : 0.25,

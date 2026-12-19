@@ -40,7 +40,7 @@ test('throttles rapid clicks and respects the enabled and volume settings', () =
     playSoundEffect('ui-click')
     assert.equal(played.length, 2)
     assert.equal(played[0].volume, 0.4)
-    assert.equal(played[0].source, '/sounds/ui-click.wav')
+    assert.equal(played[0].source, './sounds/ui-click.wav')
 
     configureSoundEffects(false, 0.4)
     playSoundEffect('task-complete')

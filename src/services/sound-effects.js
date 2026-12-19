@@ -32,7 +32,7 @@ export function playSoundEffect(name) {
 
   try {
     activeEffects.get(name)?.pause()
-    const audio = new Audio(`/sounds/${name}.wav`)
+    const audio = new Audio(`./sounds/${name}.wav`)
     activeEffects.set(name, audio)
     audio.volume = effectVolume
     audio.addEventListener('ended', () => {

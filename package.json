@@ -81,7 +81,8 @@
       "createStartMenuShortcut": true,
       "shortcutName": "MyDesk",
       "deleteAppDataOnUninstall": false,
-      "runAfterFinish": true
+      "runAfterFinish": true,
+      "differentialPackage": false
     }
   },
   "allowScripts": {

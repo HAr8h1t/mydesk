@@ -3,7 +3,7 @@ const path = require('node:path')
 const audioContract = require('../shared/audio-contract.json')
 const { defaultShortcuts, validateShortcutPreferences } = require('./shortcut-manager.cjs')
 
-const themes = new Set(['warm', 'dark', 'ocean', 'forest'])
+const themes = new Set(['warm', 'calm', 'dark', 'ocean', 'forest'])
 const alarmToneIds = new Set(audioContract.alarmTones.map(tone => tone.id))
 const settingKeys = new Set([
   'theme',
@@ -78,7 +78,7 @@ class SettingsStore {
       autoBackupEnabled: settings['auto-backup-enabled'] === true,
       backupDirectory: typeof settings['backup-directory'] === 'string' ? settings['backup-directory'] : '',
       lastAutoBackupAt: typeof settings['last-auto-backup-at'] === 'string' ? settings['last-auto-backup-at'] : '',
-      soundEffectsEnabled: settings['sound-effects-enabled'] === true,
+      soundEffectsEnabled: settings['sound-effects-enabled'] !== false,
       focusShieldEnabled: settings['focus-shield-enabled'] === true,
       trackingEnabled: settings['tracking-enabled'] !== false,
       globalShortcuts: settings['global-shortcuts']
