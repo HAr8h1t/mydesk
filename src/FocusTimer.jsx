@@ -17,6 +17,7 @@ export default function FocusTimer() {
   const [error, setError] = useState('')
 
   useEffect(() => {
+    document.title = 'MyDesk Focus Timer'
     let active = true
     const api = window.mydesk?.focusTimer
     if (!api) {
