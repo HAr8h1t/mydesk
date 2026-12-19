@@ -14,6 +14,7 @@ import {
   stopTonePreview,
 } from './services/sound-effects.js'
 import SyncAccountPanel from './components/SyncAccountPanel.jsx'
+import OnboardingModal from './components/OnboardingModal.jsx'
 import NotesView from './features/notes/NotesView.jsx'
 import StudioDashboard from './features/dashboard/StudioDashboard.jsx'
 import DigitalWellbeingPage from './features/wellbeing/DigitalWellbeingPage.jsx'
@@ -571,6 +572,12 @@ function App() {
   const [uiSoundVolume, setUiSoundVolume] = useState(() => readStorage('mydesk-ui-sound-volume', 0.25))
   const [alarmTone, setAlarmTone] = useState(() => readStorage('mydesk-alarm-tone', { type: 'built-in', id: 'alarm-default' }))
   const [alarmToneNotice, setAlarmToneNotice] = useState('')
+  const [userProfile, setUserProfile] = useState(() => {
+    const saved = readStorage('mydesk-user-profile', null)
+    return saved && typeof saved.name === 'string' && saved.name.trim() && typeof saved.birthday === 'string' && saved.birthday
+      ? saved
+      : null
+  })
   const activeAlarmId = useRef(null)
   const [autoBackupEnabled, setAutoBackupEnabled] = useState(false)
   const [backupDirectory, setBackupDirectory] = useState('')
@@ -660,6 +667,7 @@ function App() {
       setTrackingEnabled(saved.trackingEnabled !== false)
       setUiSoundVolume(Number.isFinite(saved.uiSoundVolume) ? saved.uiSoundVolume : 0.25)
       setAlarmTone(saved.alarmTone || { type: 'built-in', id: 'alarm-default' })
+      setUserProfile(saved.userProfile || null)
       if (saved.hasCalendarEvents) {
         setEvents(saved.events)
       } else if (storedContent.events.length) {
@@ -1135,6 +1143,7 @@ function App() {
         setAlarmTone(value)
         if (value.type === 'built-in') setAlarmToneNotice('')
       }
+      if (key === 'user-profile') setUserProfile(value)
       return true
     } catch (error) {
       setSettingsError(`The setting could not be saved: ${error.message}`)
@@ -1143,6 +1152,10 @@ function App() {
   }
 
   async function startFocus(session) {
+    if (!window.mydesk?.focus) {
+      setFocusError('Live focus timers require the desktop or Android app.')
+      return false
+    }
     try {
       const started = await window.mydesk.focus.start(session)
       setActiveFocus(started)
@@ -1156,7 +1169,7 @@ function App() {
   }
 
   async function finishFocus(discard = false) {
-    if (!activeFocus) return false
+    if (!activeFocus || !window.mydesk?.focus) return false
     try {
       const finished = await window.mydesk.focus.finish(activeFocus.id, discard)
       setActiveFocus(null)
@@ -1175,6 +1188,10 @@ function App() {
   }
 
   async function showFocusTimer() {
+    if (!window.mydesk?.focus) {
+      setFocusError('The floating focus timer requires the desktop app.')
+      return
+    }
     try {
       const shown = await window.mydesk.focus.showTimer()
       if (!shown) setFocusError('There is no active focus timer to show.')
@@ -1185,6 +1202,10 @@ function App() {
   }
 
   async function recordManualFocus(session) {
+    if (!window.mydesk?.focus) {
+      setFocusError('Manual focus logging requires the desktop or Android app.')
+      return false
+    }
     try {
       const saved = await window.mydesk.focus.recordManual(session)
       if (saved.task) {
@@ -1764,8 +1785,11 @@ function App() {
             <span>Keep going, you’re doing great.</span>
           </div>
           <div className="profile-row">
-            <div className="avatar">H</div>
-            <div><strong>My workspace</strong><span>Personal space</span></div>
+            <div className="avatar">{userProfile?.name?.trim()?.[0]?.toUpperCase() || 'M'}</div>
+            <div>
+              <strong>{userProfile?.name || 'My workspace'}</strong>
+              <span>{userProfile?.birthday ? formatDate(`${userProfile.birthday}T00:00:00`) : 'Personal space'}</span>
+            </div>
             <span className="profile-menu">···</span>
           </div>
         </div>
@@ -1776,7 +1800,7 @@ function App() {
           <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activeView}</strong></div>
           <div className="topbar-right">
             <span className="today-label"><span className="status-dot" /> All changes saved</span>
-            <div className="top-avatar">H</div>
+            <div className="top-avatar">{userProfile?.name?.trim()?.[0]?.toUpperCase() || 'M'}</div>
           </div>
         </header>
         <div className={`page-content ${activeView === 'Dashboard' ? 'page-content-dashboard' : ''}`}>
@@ -1811,6 +1835,7 @@ function App() {
               onToggleMustWin={toggleMustWin}
               onSetFocusShield={value => saveSetting('focus-shield-enabled', value)}
               onCompleteReminder={completeReminder}
+              userProfile={userProfile}
               onSnoozeReminder={snoozeReminder}
               onSaveAlarm={updateAlarm}
               onOpenNote={id => {
@@ -1973,6 +1998,7 @@ function App() {
               onSetError={setBackupError}
               message={backupMessage}
               setMessage={setBackupMessage}
+              userProfile={userProfile}
             />
           )}
 
@@ -2006,6 +2032,12 @@ function App() {
           onCreateTask={createTaskFromPalette}
           onCreateNote={createNote}
           onBackup={triggerBackup}
+        />
+      )}
+      {settingsReady && !userProfile && (
+        <OnboardingModal
+          Icon={Icon}
+          onComplete={profile => saveSetting('user-profile', profile)}
         />
       )}
     </div>
@@ -3060,6 +3092,7 @@ function SettingsPage({
   onSetError,
   message,
   setMessage,
+  userProfile,
 }) {
   const [busy, setBusy] = useState(false)
   const [exporting, setExporting] = useState('')
@@ -3070,7 +3103,14 @@ function SettingsPage({
   const [shortcutStatus, setShortcutStatus] = useState({})
   const [recordingShortcut, setRecordingShortcut] = useState('')
   const [shortcutError, setShortcutError] = useState('')
+  const [profileName, setProfileName] = useState(userProfile?.name || '')
+  const [profileBirthday, setProfileBirthday] = useState(userProfile?.birthday || '')
+  const [profileError, setProfileError] = useState('')
   const ringtoneInput = useRef(null)
+  useEffect(() => {
+    setProfileName(userProfile?.name || '')
+    setProfileBirthday(userProfile?.birthday || '')
+  }, [userProfile])
   useEffect(() => () => stopTonePreview(), [])
   useEffect(() => {
     const appApi = window.mydesk?.app
@@ -3158,6 +3198,10 @@ function SettingsPage({
   ]
 
   async function chooseBackupDirectory() {
+    if (!window.mydesk?.backups) {
+      onSetError('Backup folders require the desktop or Android app.')
+      return
+    }
     onSetError('')
     try {
       const selected = await window.mydesk.backups.chooseDirectory()
@@ -3171,6 +3215,10 @@ function SettingsPage({
   }
 
   async function createBackup() {
+    if (!window.mydesk?.backups) {
+      onSetError('Backups require the desktop or Android app.')
+      return
+    }
     setBusy(true)
     setMessage('')
     onSetError('')
@@ -3185,6 +3233,10 @@ function SettingsPage({
   }
 
   async function restoreBackup() {
+    if (!window.mydesk?.backups) {
+      onSetError('Restore requires the desktop or Android app.')
+      return
+    }
     if (!window.confirm('Restore replaces your current MyDesk data. A safety backup will be created first. Continue?')) return
     setBusy(true)
     setMessage('')
@@ -3203,6 +3255,10 @@ function SettingsPage({
   }
 
   async function exportData(kind) {
+    if (!window.mydesk?.backups) {
+      onSetError('Exports require the desktop or Android app.')
+      return
+    }
     setExporting(kind)
     setMessage('')
     onSetError('')
@@ -3231,6 +3287,10 @@ function SettingsPage({
   }
 
   async function changeLaunchAtLogin(enabled) {
+    if (!window.mydesk?.app?.setLoginItemSettings) {
+      onSetError('Launch-at-login requires the desktop app.')
+      return
+    }
     try {
       const result = await window.mydesk.app.setLoginItemSettings(enabled)
       setLaunchAtLogin(Boolean(result.openAtLogin))
@@ -3305,6 +3365,45 @@ function SettingsPage({
     <>
       <section className="page-title-row"><div><p className="eyebrow">MAKE MYDESK YOURS</p><h1>Settings<span>.</span></h1><p className="welcome-subtitle">Choose a color palette and keep your local data safe and portable.</p></div></section>
       {message && <div className="settings-success" role="status">{message}</div>}
+      <section className="settings-card surface-card">
+        <div className="section-heading"><div><p className="eyebrow">PERSONAL PROFILE</p><h2>About you</h2></div></div>
+        <form
+          className="sync-auth-form"
+          onSubmit={async event => {
+            event.preventDefault()
+            const trimmedName = profileName.trim()
+            const today = dateKey(new Date())
+            if (!trimmedName) {
+              setProfileError('Please enter your name.')
+              return
+            }
+            if (!profileBirthday || profileBirthday > today) {
+              setProfileError('Please choose a valid birthday that is not in the future.')
+              return
+            }
+            setProfileError('')
+            const saved = await onSaveSetting('user-profile', {
+              name: trimmedName,
+              birthday: profileBirthday,
+              completedAt: userProfile?.completedAt || new Date().toISOString(),
+            })
+            if (saved) setMessage('Profile updated.')
+          }}
+        >
+          <label className="sync-field-group">
+            <span>Your name</span>
+            <input className="sync-field" type="text" maxLength={80} value={profileName} onChange={event => setProfileName(event.target.value)} placeholder="Your name" required />
+          </label>
+          <label className="sync-field-group">
+            <span>Your birthday</span>
+            <input className="sync-field" type="date" max={dateKey(new Date())} value={profileBirthday} onChange={event => setProfileBirthday(event.target.value)} required />
+          </label>
+          {profileError && <p className="task-form-error" role="alert">{profileError}</p>}
+          <div className="settings-actions">
+            <button type="submit" className="primary-button">Save profile</button>
+          </div>
+        </form>
+      </section>
       <section className="settings-card surface-card">
         <div className="section-heading"><div><p className="eyebrow">APPEARANCE</p><h2>Color mode</h2></div></div>
         <div className="theme-options">

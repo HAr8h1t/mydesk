@@ -20,6 +20,7 @@ const settingKeys = new Set([
   'focus-notifications-enabled',
   'close-to-tray',
   'focus-timer-always-on-top',
+  'user-profile',
 ])
 
 function isAlarmTone(value) {
@@ -42,6 +43,18 @@ function isCalendarDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
   const parsed = new Date(`${value}T00:00:00.000Z`)
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+}
+
+function isUserProfile(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  if (typeof value.name !== 'string') return false
+  const trimmed = value.name.trim()
+  if (!trimmed || trimmed.length > 80) return false
+  if (!isCalendarDate(value.birthday)) return false
+  if (value.completedAt !== undefined && (typeof value.completedAt !== 'string' || (value.completedAt && !Number.isFinite(Date.parse(value.completedAt))))) {
+    return false
+  }
+  return Object.keys(value).every(key => ['name', 'birthday', 'completedAt'].includes(key))
 }
 
 class SettingsStore {
@@ -80,6 +93,7 @@ class SettingsStore {
       alarmTone: isAlarmTone(settings['alarm-tone'])
         ? settings['alarm-tone']
         : { type: 'built-in', id: 'alarm-default' },
+      userProfile: isUserProfile(settings['user-profile']) ? settings['user-profile'] : null,
     }
   }
 
@@ -127,6 +141,16 @@ class SettingsStore {
     if (key === 'alarm-tone' && !isAlarmTone(value)) {
       throw new TypeError('Choose a supported built-in or personal alarm tone.')
     }
+    if (key === 'user-profile') {
+      if (!isUserProfile(value)) throw new TypeError('Enter your name and a valid birthday.')
+      const today = new Date().toISOString().slice(0, 10)
+      if (value.birthday > today) throw new RangeError('Birthday cannot be in the future.')
+      value = {
+        name: value.name.trim(),
+        birthday: value.birthday,
+        completedAt: value.completedAt || new Date().toISOString(),
+      }
+    }
     this.database.prepare(`
       INSERT INTO app_settings (key, value) VALUES (?, ?)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value
@@ -139,4 +163,4 @@ class SettingsStore {
   }
 }
 
-module.exports = { SettingsStore, isAlarmTone, isCalendarDate }
+module.exports = { SettingsStore, isAlarmTone, isCalendarDate, isUserProfile }

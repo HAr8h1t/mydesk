@@ -13,8 +13,11 @@ function SyncAccountPanel() {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
 
+  const syncAvailable = Boolean(window.mydesk?.auth && window.mydesk?.sync)
+
   async function refresh() {
     const database = window.mydesk
+    if (!database?.auth || !database?.sync) return
     const [authState, syncState, openConflicts] = await Promise.all([
       database.auth.status(),
       database.sync.state(),
@@ -27,6 +30,7 @@ function SyncAccountPanel() {
   }
 
   useEffect(() => {
+    if (!syncAvailable) return undefined
     let active = true
     const refreshSafely = () => refresh().catch(error => {
       if (active) setError(`Account status could not be loaded: ${error.message}`)
@@ -51,7 +55,7 @@ function SyncAccountPanel() {
       window.removeEventListener('mydesk:sync-error', errorListener)
       window.clearInterval(interval)
     }
-  }, [])
+  }, [syncAvailable])
 
   async function saveApiUrl() {
     setBusy(true)
@@ -132,6 +136,8 @@ function SyncAccountPanel() {
       setBusy(false)
     }
   }
+
+  if (!syncAvailable) return null
 
   return (
     <section className="settings-card surface-card sync-account-card">

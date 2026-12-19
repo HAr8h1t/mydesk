@@ -43,6 +43,7 @@ export default function StudioDashboard({
   onToggleTask,
   onStartFocus,
   onFinishFocus,
+  userProfile,
 }) {
   const [now, setNow] = useState(() => new Date())
   const [focusPreset, setFocusPreset] = useState(25)
@@ -173,12 +174,15 @@ export default function StudioDashboard({
       : ''
   }
 
+  const firstName = userProfile?.name?.trim()?.split(/\s+/)[0] || ''
+  const isBirthday = Boolean(userProfile?.birthday && userProfile.birthday.slice(5) === today.slice(5))
+
   return (
     <div className="premium-dashboard">
       <header className="premium-dashboard-header">
         <div>
           <p className="premium-eyebrow">MYDESK</p>
-          <h1>{greeting}<span>.</span></h1>
+          <h1>{isBirthday ? `Happy birthday${firstName ? `, ${firstName}` : ''}` : `${greeting}${firstName ? `, ${firstName}` : ''}`}<span>.</span></h1>
           <p className="premium-subtitle">{dateLabel} · {openTaskCount
             ? `${openTaskCount} ${openTaskCount === 1 ? 'task' : 'tasks'} left today`
             : 'Your day is clear'}</p>

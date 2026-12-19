@@ -10,7 +10,8 @@
     "email": "noreply@mydesk.local"
   },
   "scripts": {
-    "dev": "node electron/dev.mjs",
+    "dev": "vite --host 0.0.0.0 --port 3000",
+    "dev:desktop": "node electron/dev.mjs",
     "build": "vite build",
     "test": "node --test",
     "preview": "vite preview",

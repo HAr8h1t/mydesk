@@ -1572,6 +1572,12 @@ function createMobileApi({ database, files, share, notifications, idFactory = cr
           alarmTone: isMobileAlarmTone(settings['alarm-tone'])
             ? settings['alarm-tone']
             : { type: 'built-in', id: 'alarm-default' },
+          userProfile: settings['user-profile']
+            && typeof settings['user-profile'].name === 'string'
+            && settings['user-profile'].name.trim()
+            && isValidDateKey(settings['user-profile'].birthday)
+            ? settings['user-profile']
+            : null,
         }
       },
       save: async (key, value) => {
@@ -1593,6 +1599,18 @@ function createMobileApi({ database, files, share, notifications, idFactory = cr
         }
         if (key === 'alarm-tone' && !isMobileAlarmTone(value)) {
           throw new TypeError('Choose a supported built-in or personal alarm tone.')
+        }
+        if (key === 'user-profile') {
+          if (!value || typeof value !== 'object' || typeof value.name !== 'string' || !value.name.trim() || value.name.trim().length > 80 || !isValidDateKey(value.birthday)) {
+            throw new TypeError('Enter your name and a valid birthday.')
+          }
+          const today = dateKey(new Date())
+          if (value.birthday > today) throw new RangeError('Birthday cannot be in the future.')
+          value = {
+            name: value.name.trim(),
+            birthday: value.birthday,
+            completedAt: value.completedAt || new Date().toISOString(),
+          }
         }
         const settings = await getSetting('settings', {})
         settings[key] = value

@@ -121,6 +121,10 @@ export default function DigitalWellbeingPage({
   }, [range, period])
 
   async function deleteSelected() {
+    if (!window.mydesk?.wellbeing) {
+      setError('Digital Wellbeing tracking requires the desktop app.')
+      return
+    }
     if (!window.confirm(selectedKey === period[0] && selectedKey === period[1]
       ? `Delete Digital Wellbeing records for ${selectedKey}?`
       : `Delete Digital Wellbeing records from ${period[0]} through ${period[1]}?`)) return
