@@ -8142,9 +8142,14 @@ time,
 .premium-quote blockquote { position: relative; z-index: 1; margin: 0; }
 .premium-quote blockquote span { color: #8b998b; font-size: 10px; font-weight: 800; letter-spacing: 1.1px; }
 .premium-quote blockquote p { margin: 7px 0 0; color: #354138; font-size: clamp(20px,2vw,27px); font-weight: 650; letter-spacing: -.7px; }
-.premium-quote > button {
+.premium-quote-actions {
   position: relative;
   z-index: 2;
+  display: flex;
+  gap: 7px;
+}
+.premium-quote-actions button {
+  position: relative;
   display: grid;
   width: 38px;
   height: 38px;
@@ -8155,7 +8160,8 @@ time,
   background: rgba(255,255,255,.82);
   transition: transform 150ms ease, border-color 150ms ease;
 }
-.premium-quote > button:hover { transform: translateX(2px); border-color: #b8cbb7; }
+.premium-quote-actions button:hover { transform: translateX(2px); border-color: #b8cbb7; }
+.premium-quote-actions button:first-child { color: #fff; background: #668f70; border-color: #668f70; }
 .premium-dashboard-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.28fr) minmax(320px, .72fr);
@@ -8262,6 +8268,10 @@ time,
 .premium-wellbeing-metrics > div { display: grid; min-width: 0; gap: 5px; }
 .premium-wellbeing-metrics span { color: #969d95; font-size: 10px; }
 .premium-wellbeing-metrics strong { overflow: hidden; color: #424b43; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.premium-wellbeing-metrics .premium-most-used { grid-column: span 2; }
+.premium-most-used > strong { display:flex; min-width:0; align-items:center; justify-content:space-between; gap:7px; }
+.premium-most-used > strong > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.premium-most-used > strong > small { flex:0 0 auto; color:#859087; font-size:10px; font-variant-numeric:tabular-nums; }
 .premium-error { color: #a45d4e; font-size: 12px; }
 .premium-focus-active { display: flex; align-items: center; gap: 16px; }
 .premium-focus-ring {
@@ -8338,8 +8348,10 @@ time,
 .wellbeing-category-list i { width:8px; height:8px; border-radius:50%; }
 .wellbeing-category-list strong { color:#4b534c; font-size:11px; }
 .wellbeing-app-ranking > div { display:grid; gap:5px; }
-.wellbeing-app-ranking > div > span { display:flex; justify-content:space-between; gap:8px; }
+.wellbeing-app-ranking > div > span { display:flex; min-width:0; align-items:center; justify-content:space-between; gap:8px; }
 .wellbeing-app-ranking strong,.wellbeing-app-ranking small { overflow:hidden; color:#4c544d; font-size:11px; text-overflow:ellipsis; white-space:nowrap; }
+.wellbeing-app-ranking strong { min-width:0; flex:1; }
+.wellbeing-app-ranking small { flex:0 0 auto; font-variant-numeric:tabular-nums; }
 .wellbeing-app-ranking small { color:#969d95; }
 .wellbeing-app-ranking i { height:4px; overflow:hidden; border-radius:99px; background:#edf0ea; }
 .wellbeing-app-ranking b { display:block; height:100%; border-radius:inherit; background:#78a589; }
@@ -8362,7 +8374,6 @@ time,
 }
 @media (max-width: 700px) {
   .premium-dashboard-header,.wellbeing-page-header { align-items:flex-start; flex-direction:column; }
-  .premium-quick-write { grid-template-columns: 1fr; }
   .premium-header-summary { width:100%; justify-content:space-between; }
   .premium-dashboard-header h1 { font-size:32px; }
   .premium-quote { grid-template-columns:42px minmax(0,1fr) 34px; padding:14px; }
@@ -8408,7 +8419,8 @@ time,
 .app-shell[data-theme="dark"] .premium-quote { border-color:#3d4a40; background:linear-gradient(112deg,#29352d,#252d29); }
 .app-shell[data-theme="dark"] .premium-quote blockquote p { color:#edf1ed; }
 .app-shell[data-theme="dark"] .premium-quote-mark,
-.app-shell[data-theme="dark"] .premium-quote > button { border-color:#3d4a40; color:#b1c9b5; background:#303b34; }
+.app-shell[data-theme="dark"] .premium-quote-actions button { border-color:#3d4a40; color:#b1c9b5; background:#303b34; }
+.app-shell[data-theme="dark"] .premium-quote-actions button:first-child { color:#fff; background:#587d61; }
 .app-shell[data-theme="dark"] .premium-productivity-metrics > div + div,
 .app-shell[data-theme="dark"] .premium-priority-list article,
 .app-shell[data-theme="dark"] .premium-activity-list article,
@@ -8432,7 +8444,7 @@ time,
 .app-shell[data-theme="dark"] button:hover,
 .app-shell[data-theme="dark"] .nav-item:hover,
 .app-shell[data-theme="dark"] .premium-section-heading button:hover,
-.app-shell[data-theme="dark"] .premium-quote > button:hover,
+.app-shell[data-theme="dark"] .premium-quote-actions button:hover,
 .app-shell[data-theme="dark"] .premium-priority-list article:hover,
 .app-shell[data-theme="dark"] .premium-activity-list article:hover,
 .app-shell[data-theme="dark"] .wellbeing-view-tabs button:hover,
@@ -8454,63 +8466,33 @@ time,
   color: #cbd4cf;
 }
 
-.premium-quick-write {
-  display: grid;
-  grid-template-columns: 190px minmax(0, 1fr);
-  align-items: center;
-  gap: 18px;
-  margin-bottom: 16px;
-  padding: 14px 16px;
-  border: 1px solid #e5e9e3;
-  border-radius: 16px;
-  background: rgba(255,255,255,.78);
+.premium-quote-editor-backdrop {
+  position:fixed;
+  z-index:30;
+  inset:0;
+  display:grid;
+  place-items:center;
+  padding:18px;
+  background:rgba(12,18,16,.55);
+  backdrop-filter:blur(5px);
 }
-.premium-quick-write h2 {
-  margin: 0;
-  color: #30382f;
-  font-size: 16px;
+.premium-quote-editor {
+  width:min(440px,100%);
+  padding:20px;
+  border:1px solid #e4e9e1;
+  border-radius:16px;
+  background:#fff;
+  box-shadow:0 24px 70px rgba(15,24,17,.24);
 }
-.premium-quick-write form {
-  display: grid;
-  grid-template-columns: minmax(0,1fr) 92px;
-  gap: 8px;
-}
-.premium-quick-write textarea {
-  min-height: 54px;
-  resize: none;
-  padding: 9px 11px;
-  border: 1px solid #e3e7df;
-  border-radius: 10px;
-  outline: none;
-  color: #414943;
-  background: #f8f9f6;
-  font-size: 12px;
-  line-height: 1.45;
-}
-.premium-quick-write textarea:focus {
-  border-color: #91a995;
-  box-shadow: 0 0 0 3px rgba(120,165,137,.12);
-}
-.premium-quick-write form button {
-  min-height: 54px;
-  border: 0;
-  border-radius: 10px;
-  color: #fff;
-  background: #668f70;
-  font-size: 11px;
-  font-weight: 750;
-}
-.premium-quick-write form button:disabled { opacity: .45; cursor: default; }
-.app-shell[data-theme="dark"] .premium-quick-write {
-  border-color: #39413f;
-  background: #222929;
-}
-.app-shell[data-theme="dark"] .premium-quick-write h2 { color: #edf1ed; }
-.app-shell[data-theme="dark"] .premium-quick-write textarea {
-  border-color: #414a48;
-  color: #edf1ed;
-  background: #1b2222;
-}
+.premium-quote-editor header,
+.premium-quote-editor footer { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.premium-quote-editor h2 { margin:0; color:#30382f; font-size:18px; }
+.premium-quote-editor header > button { width:32px; height:32px; border:1px solid #e5e9e3; border-radius:9px; color:#727b73; background:#f7f8f5; font-size:20px; }
+.premium-quote-editor textarea { width:100%; min-height:100px; resize:vertical; margin:17px 0 12px; padding:11px; border:1px solid #e3e7df; border-radius:10px; color:#414943; background:#f8f9f6; font:inherit; font-size:13px; line-height:1.5; }
+.premium-quote-editor footer span { color:#92998f; font-size:11px; }
+.premium-quote-editor footer button { min-height:36px; padding:0 13px; border:0; border-radius:9px; color:#fff; background:#668f70; font-size:12px; font-weight:700; }
+.premium-quote-editor footer button:disabled { opacity:.5; }
+.premium-quote-error { margin:0 0 10px; color:#a5382d; font-size:12px; }
 
 .wellbeing-page-grid {
   grid-template-columns: minmax(0,1fr) 300px;
@@ -8533,4 +8515,173 @@ time,
 
 .app-shell[data-theme="dark"] .nav-item:hover {
   background: #303837;
+}
+
+.brand-mark {
+  border: 1px solid rgba(151, 221, 175, .38);
+  color: #b7f4ca;
+  background:
+    radial-gradient(circle at 30% 20%, rgba(119, 227, 181, .28), transparent 55%),
+    linear-gradient(145deg, #172b35, #101821 70%);
+  box-shadow: inset 0 0 14px rgba(103, 210, 170, .16), 0 4px 12px rgba(19, 54, 46, .14);
+}
+.brand-mark svg { filter: drop-shadow(0 0 4px rgba(135, 243, 190, .65)); }
+
+.premium-quote-editor-backdrop { z-index: 35; }
+.app-shell[data-theme="dark"] .premium-quote-editor {
+  border-color:#3a4540;
+  background:#222929;
+}
+.app-shell[data-theme="dark"] .premium-quote-editor h2 { color:#edf1ed; }
+.app-shell[data-theme="dark"] .premium-quote-editor header > button,
+.app-shell[data-theme="dark"] .premium-quote-editor textarea {
+  border-color:#414a48;
+  color:#edf1ed;
+  background:#1b2222;
+}
+.app-shell[data-theme="dark"] .premium-quote-editor footer span { color:#bac4bd; }
+.app-shell[data-theme="dark"] .premium-quote-error { color:#ffaaa0; }
+
+.app-shell[data-theme="dark"] .premium-dashboard-header h1,
+.app-shell[data-theme="dark"] .premium-section-heading h2,
+.app-shell[data-theme="dark"] .wellbeing-page-header h1,
+.app-shell[data-theme="dark"] .premium-header-summary strong,
+.app-shell[data-theme="dark"] .premium-productivity-metrics strong,
+.app-shell[data-theme="dark"] .premium-priority-list article strong,
+.app-shell[data-theme="dark"] .premium-empty strong,
+.app-shell[data-theme="dark"] .premium-activity-list article strong,
+.app-shell[data-theme="dark"] .premium-screen-total strong,
+.app-shell[data-theme="dark"] .premium-most-used > strong,
+.app-shell[data-theme="dark"] .premium-focus-active > div:last-child span,
+.app-shell[data-theme="dark"] .wellbeing-page-header > div > p:last-child,
+.app-shell[data-theme="dark"] .wellbeing-tracking-toggle strong,
+.app-shell[data-theme="dark"] .wellbeing-stat-grid strong,
+.app-shell[data-theme="dark"] .wellbeing-period-summary strong,
+.app-shell[data-theme="dark"] .wellbeing-category-list strong,
+.app-shell[data-theme="dark"] .wellbeing-app-ranking strong,
+.app-shell[data-theme="dark"] .wellbeing-app-ranking small,
+.app-shell[data-theme="dark"] .wellbeing-history-dates button,
+.app-shell[data-theme="dark"] .wellbeing-history-dates strong {
+  color:#edf2ee;
+}
+.app-shell[data-theme="dark"] .premium-dashboard-header .premium-eyebrow,
+.app-shell[data-theme="dark"] .premium-subtitle,
+.app-shell[data-theme="dark"] .premium-header-summary,
+.app-shell[data-theme="dark"] .premium-productivity-metrics span,
+.app-shell[data-theme="dark"] .premium-productivity-metrics small,
+.app-shell[data-theme="dark"] .premium-priority-list article span,
+.app-shell[data-theme="dark"] .premium-empty span,
+.app-shell[data-theme="dark"] .premium-empty-text,
+.app-shell[data-theme="dark"] .premium-activity-list article span,
+.app-shell[data-theme="dark"] .premium-activity-list time,
+.app-shell[data-theme="dark"] .premium-screen-total span,
+.app-shell[data-theme="dark"] .premium-wellbeing-metrics span,
+.app-shell[data-theme="dark"] .premium-most-used > strong > small,
+.app-shell[data-theme="dark"] .premium-focus-task,
+.app-shell[data-theme="dark"] .premium-eyebrow,
+.app-shell[data-theme="dark"] .wellbeing-tracking-toggle small,
+.app-shell[data-theme="dark"] .wellbeing-history-bar label,
+.app-shell[data-theme="dark"] .wellbeing-stat-grid span,
+.app-shell[data-theme="dark"] .wellbeing-period-summary span,
+.app-shell[data-theme="dark"] .wellbeing-category-list > div,
+.app-shell[data-theme="dark"] .wellbeing-app-ranking .premium-empty-text,
+.app-shell[data-theme="dark"] .wellbeing-history-dates small,
+.app-shell[data-theme="dark"] .wellbeing-hour-labels,
+.app-shell[data-theme="dark"] .wellbeing-trend-chart span {
+  color:#b5c0b9;
+}
+.app-shell[data-theme="dark"] .premium-focus-ring {
+  background:radial-gradient(circle,#222929 60%,transparent 62%),conic-gradient(#78a589 var(--focus-progress),#39413f var(--focus-progress));
+}
+.app-shell[data-theme="dark"] .premium-productivity-metrics > div + div,
+.app-shell[data-theme="dark"] .premium-priority-list article,
+.app-shell[data-theme="dark"] .premium-activity-list article,
+.app-shell[data-theme="dark"] .premium-wellbeing-metrics {
+  border-color:#39413f;
+}
+.app-shell[data-theme="dark"] .wellbeing-stat-grid > div,
+.app-shell[data-theme="dark"] .wellbeing-history-dates button,
+.app-shell[data-theme="dark"] .wellbeing-view-tabs button.active,
+.app-shell[data-theme="dark"] .wellbeing-date-shortcuts button,
+.app-shell[data-theme="dark"] .wellbeing-date-shortcuts button.active,
+.app-shell[data-theme="dark"] .wellbeing-trend-chart i.missing {
+  background:#303837;
+}
+.app-shell[data-theme="dark"] .wellbeing-view-tabs button.active,
+.app-shell[data-theme="dark"] .wellbeing-date-shortcuts button.active,
+.app-shell[data-theme="dark"] .wellbeing-history-dates button.active {
+  color:#d5ead9;
+  background:#314137;
+}
+.app-shell[data-theme="dark"] .wellbeing-history-bar label,
+.app-shell[data-theme="dark"] .wellbeing-view-tabs button,
+.app-shell[data-theme="dark"] .wellbeing-date-shortcuts button,
+.app-shell[data-theme="dark"] .wellbeing-delete-button {
+  color:#c5cec8;
+}
+.app-shell[data-theme="dark"] .wellbeing-side-panel section header {
+  color:#d7dfd9;
+}
+.app-shell[data-theme="dark"] .wellbeing-record-status.none {
+  color:#bac4bd;
+  background:#303837;
+}
+.app-shell[data-theme="dark"] .wellbeing-record-status.partial {
+  color:#e4c995;
+  background:#3d3527;
+}
+.app-shell[data-theme="dark"] .wellbeing-delete-button {
+  border-color:#57423c;
+  background:#302522;
+}
+
+.app-shell[data-theme="dark"] :where(button, a, [role="button"]):hover,
+.app-shell[data-theme="dark"] :where(button, a, [role="button"]):hover :where(*) {
+  color:#f3f6f3 !important;
+}
+.app-shell[data-theme="dark"] :where(button):not(.primary-button):not(.premium-focus-start):not(.focus-session-start):hover {
+  border-color:#53615a !important;
+  background-color:#303837 !important;
+}
+.app-shell[data-theme="dark"] :where(
+  .nav-item,
+  .calendar-today,
+  .icon-button,
+  .filter-tabs button,
+  .wellbeing-view-tabs button,
+  .wellbeing-date-shortcuts button,
+  .wellbeing-history-dates button,
+  .premium-quote-actions button:not(:first-child),
+  .premium-duration-options button
+):hover {
+  border-color:#53615a !important;
+  background-color:#303837 !important;
+}
+.app-shell[data-theme="dark"] :where(.primary-button, .premium-focus-start, .premium-quote-actions button:first-child):hover,
+.app-shell[data-theme="dark"] :where(.primary-button, .premium-focus-start, .premium-quote-actions button:first-child):hover :where(*) {
+  color:#fff !important;
+}
+.app-shell[data-theme="dark"] .premium-quote-actions button:first-child:hover {
+  border-color:#587d61 !important;
+  background:#587d61 !important;
+}
+.app-shell[data-theme="warm"] .brand-mark,
+.app-shell[data-theme="dark"] .brand-mark,
+.app-shell[data-theme="ocean"] .brand-mark,
+.app-shell[data-theme="forest"] .brand-mark {
+  border:1px solid rgba(151,221,175,.38);
+  color:#b7f4ca;
+  background:radial-gradient(circle at 30% 20%,rgba(119,227,181,.28),transparent 55%),linear-gradient(145deg,#172b35,#101821 70%);
+  box-shadow:inset 0 0 14px rgba(103,210,170,.16),0 4px 12px rgba(19,54,46,.14);
+}
+.app-shell[data-theme="warm"] .brand-mark svg,
+.app-shell[data-theme="dark"] .brand-mark svg,
+.app-shell[data-theme="ocean"] .brand-mark svg,
+.app-shell[data-theme="forest"] .brand-mark svg {
+  filter:drop-shadow(0 0 4px rgba(135,243,190,.65));
+}
+@media (max-width: 700px) {
+  .premium-quote-actions { gap:5px; }
+  .premium-quote-actions button { width:34px; height:34px; }
+  .premium-most-used { grid-column:1/-1 !important; }
 }

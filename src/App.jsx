@@ -79,6 +79,7 @@ const iconContent = {
   trash: <><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5" /></>,
   pin: <><path d="m16 3 5 5-4 1-4 4v5l-2 2-2-7-7-7 2-2h5l4-4Z" /><path d="m2 22 7-7" /></>,
   spark: <><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z" /><path d="m19 14 .9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9L19 14Z" /></>,
+  brand: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><path d="m12 5 1.6 5.4L19 12l-5.4 1.6L12 19l-1.6-5.4L5 12l5.4-1.6L12 5Z" /><path d="M12 1v2m0 18v2M1 12h2m18 0h2" /></>,
   edit: <><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" /></>,
   sidebarCollapse: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16m9-8h-6m0 0 3-3m-3 3 3 3" /></>,
   sidebarExpand: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16m3-8h6m0 0-3-3m3 3-3 3" /></>,
@@ -1366,24 +1367,6 @@ function App() {
     return note.id
   }
 
-  function saveDashboardNote(text) {
-    const body = text.trim()
-    if (!body) return false
-    const now = new Date().toISOString()
-    const note = normalizeNote({
-      id: createId(),
-      title: body.split(/\r?\n/)[0].slice(0, 80),
-      body,
-      createdAt: now,
-      updatedAt: now,
-      category: 'Dashboard',
-    })
-    markNotesPendingSave()
-    setNotes(current => [note, ...current])
-    setSelectedNoteId(note.id)
-    return true
-  }
-
   function updateNote(field, value, noteId = selectedNoteId) {
     markNotesPendingSave()
     setNotes(current => current.map(note => (
@@ -1681,7 +1664,7 @@ function App() {
     <div className="app-shell" data-theme={theme} data-sidebar-collapsed={sidebarCollapsed}>
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-mark"><Icon name="spark" size={21} /></div>
+          <div className="brand-mark"><Icon name="brand" size={22} /></div>
           <span className="brand-name">mydesk<span className="brand-period">.</span></span>
           <button
             type="button"
@@ -1763,7 +1746,6 @@ function App() {
               onToggleTask={toggleTask}
               onStartFocus={startFocus}
               onFinishFocus={finishFocus}
-              onSaveQuickNote={saveDashboardNote}
               onSaveTask={saveTask}
               onToggleMustWin={toggleMustWin}
               onSetFocusShield={value => saveSetting('focus-shield-enabled', value)}
@@ -3243,7 +3225,7 @@ function SettingsPage({
             <input type="checkbox" checked={launchAtLogin} onChange={event => changeLaunchAtLogin(event.target.checked)} />
             <span>Launch MyDesk when I sign in</span>
           </label>
-          <p className="settings-description">MyDesk starts in the system tray, where alarms, reminders, and digital wellbeing tracking can continue in the background.</p>
+          <p className="settings-description">Closing the window keeps MyDesk running in the system tray, so wellbeing tracking continues. Enable sign-in launch to resume tracking after you sign in; quitting MyDesk or shutting down Windows stops tracking.</p>
         </section>
       )}
 
@@ -3251,7 +3233,7 @@ function SettingsPage({
 
       <section className="settings-card surface-card">
         <div className="section-heading"><div><p className="eyebrow">LOCAL-FIRST SAFETY</p><h2>Backup and restore</h2></div></div>
-        <p className="settings-description">A backup includes your SQLite data and a companion folder for note attachments. MyDesk must be running for scheduled backups to run.</p>
+        <p className="settings-description">Create a backup to move your data to another device. Transfer the .sqlite file and its matching -attachments folder together, then choose Import backup on the other device. A safety copy is created before restoring.</p>
         <div className="backup-preference-row">
           <label className="backup-toggle"><input type="checkbox" checked={autoBackupEnabled} onChange={event => onSaveSetting('auto-backup-enabled', event.target.checked)} /><span>Automatic daily backup</span></label>
           <button type="button" className="calendar-today" onClick={chooseBackupDirectory} disabled={busy}>Choose folder</button>
@@ -3259,7 +3241,7 @@ function SettingsPage({
         <p className="backup-folder">{backupDirectory || 'Default folder: MyDesk application data / backups'} · keeps the latest 30 days</p>
         <div className="settings-actions">
           <button type="button" className="primary-button" onClick={createBackup} disabled={busy}>{busy ? 'Working…' : 'Create backup'}</button>
-          <button type="button" className="calendar-today" onClick={restoreBackup} disabled={busy}>Restore backup…</button>
+          <button type="button" className="calendar-today" onClick={restoreBackup} disabled={busy}>Import backup from another device…</button>
         </div>
       </section>
 

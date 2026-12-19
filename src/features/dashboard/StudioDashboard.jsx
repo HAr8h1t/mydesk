@@ -10,6 +10,7 @@ const quotes = [
   'Make yourself proud.',
   'A little progress each day adds up.',
 ]
+const customQuotesKey = 'mydesk-custom-quotes'
 
 function dateKey(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -42,14 +43,23 @@ export default function StudioDashboard({
   onToggleTask,
   onStartFocus,
   onFinishFocus,
-  onSaveQuickNote,
 }) {
   const [now, setNow] = useState(() => new Date())
   const [focusPreset, setFocusPreset] = useState(25)
   const [selectedTaskId, setSelectedTaskId] = useState('')
   const [quoteOffset, setQuoteOffset] = useState(0)
-  const [quickNote, setQuickNote] = useState('')
-  const [quickNoteSaved, setQuickNoteSaved] = useState(false)
+  const [customQuotes, setCustomQuotes] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(customQuotesKey) || '[]')
+      return Array.isArray(saved) ? saved.filter(quote => typeof quote === 'string' && quote.trim()) : []
+    } catch (error) {
+      console.error('Unable to load personal dashboard quotes.', error)
+      return []
+    }
+  })
+  const [quoteEditorOpen, setQuoteEditorOpen] = useState(false)
+  const [quoteDraft, setQuoteDraft] = useState('')
+  const [quoteSaveError, setQuoteSaveError] = useState('')
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 1000)
@@ -150,7 +160,8 @@ export default function StudioDashboard({
   const openTaskCount = tasks.filter(task => !taskCompleted(task, today)).length
   const dayNumber = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
   const daySeed = dayNumber.split('-').reduce((total, part) => total + Number(part), 0)
-  const quoteIndex = (daySeed + quoteOffset) % quotes.length
+  const allQuotes = [...quotes, ...customQuotes]
+  const quoteIndex = (daySeed + quoteOffset) % allQuotes.length
   const selectedTask = tasks.find(task => task.id === selectedTaskId)
 
   function formatActivityTime(value) {
@@ -182,40 +193,56 @@ export default function StudioDashboard({
           <Icon name="spark" size={18} />
         </div>
         <blockquote>
-          <span>DAILY NOTE</span>
-          <p>{quotes[quoteIndex]}</p>
+          <span>DAILY INSPIRATION</span>
+          <p>{allQuotes[quoteIndex]}</p>
         </blockquote>
-        <button type="button" onClick={() => setQuoteOffset(current => (current + 1) % quotes.length)} aria-label="Show another quote">
-          <Icon name="arrow" size={16} />
-        </button>
+        <div className="premium-quote-actions">
+          <button type="button" onClick={() => setQuoteEditorOpen(true)} aria-label="Add your own quote" title="Add your own quote">
+            <Icon name="plus" size={16} />
+          </button>
+          <button type="button" onClick={() => setQuoteOffset(current => (current + 1) % allQuotes.length)} aria-label="Show another quote" title="Next quote">
+            <Icon name="arrow" size={16} />
+          </button>
+        </div>
       </section>
 
-      <section className="premium-quick-write" aria-labelledby="quick-write-title">
-        <div>
-          <p className="premium-eyebrow">CLEAR YOUR MIND</p>
-          <h2 id="quick-write-title">Write for yourself</h2>
-        </div>
-        <form onSubmit={event => {
-          event.preventDefault()
-          if (!quickNote.trim()) return
-          if (onSaveQuickNote?.(quickNote)) {
-            setQuickNote('')
-            setQuickNoteSaved(true)
-            window.setTimeout(() => setQuickNoteSaved(false), 2200)
-          }
+      {quoteEditorOpen && (
+        <div className="premium-quote-editor-backdrop" role="presentation" onClick={event => {
+          if (event.target === event.currentTarget) setQuoteEditorOpen(false)
         }}>
-          <textarea
-            value={quickNote}
-            onChange={event => setQuickNote(event.target.value)}
-            placeholder="Capture a thought, reflection, or idea…"
-            aria-label="Write a private note"
-            rows={2}
-          />
-          <button type="submit" disabled={!quickNote.trim()}>
-            {quickNoteSaved ? 'Saved' : 'Save note'}
-          </button>
-        </form>
-      </section>
+          <form className="premium-quote-editor" role="dialog" aria-modal="true" aria-labelledby="quote-editor-title" onSubmit={event => {
+            event.preventDefault()
+            const quote = quoteDraft.trim()
+            if (!quote) return
+            if (allQuotes.some(existing => existing.trim().toLocaleLowerCase() === quote.toLocaleLowerCase())) {
+              setQuoteSaveError('That quote is already in your collection.')
+              return
+            }
+            const nextQuotes = [...customQuotes, quote]
+            try {
+              localStorage.setItem(customQuotesKey, JSON.stringify(nextQuotes))
+            } catch (error) {
+              console.error('Personal dashboard quotes could not be saved.', error)
+              setQuoteSaveError('Unable to save this quote on this device.')
+              return
+            }
+            const nextQuoteCount = quotes.length + nextQuotes.length
+            setCustomQuotes(nextQuotes)
+            setQuoteOffset((nextQuoteCount - 1 - (daySeed % nextQuoteCount) + nextQuoteCount) % nextQuoteCount)
+            setQuoteSaveError('')
+            setQuoteDraft('')
+            setQuoteEditorOpen(false)
+          }}>
+            <header>
+              <div><p className="premium-eyebrow">MAKE IT YOURS</p><h2 id="quote-editor-title">Add a personal quote</h2></div>
+              <button type="button" aria-label="Close quote editor" onClick={() => setQuoteEditorOpen(false)}>×</button>
+            </header>
+            <textarea autoFocus maxLength={240} value={quoteDraft} onChange={event => setQuoteDraft(event.target.value)} placeholder="Write something you want to remember…" />
+            {quoteSaveError && <p className="premium-quote-error" role="alert">{quoteSaveError}</p>}
+            <footer><span>{quoteDraft.length}/240</span><button type="submit" disabled={!quoteDraft.trim()}>Add quote</button></footer>
+          </form>
+        </div>
+      )}
 
       <div className="premium-dashboard-grid">
         <div className="premium-primary-column">
@@ -337,7 +364,13 @@ export default function StudioDashboard({
                   </div>
                 )}
                 <div className="premium-wellbeing-metrics">
-                  <div><span>Most used</span><strong>{topApp?.appName || topApp?.processName || 'No app yet'}</strong></div>
+                  <div className="premium-most-used">
+                    <span>Most used</span>
+                    <strong title={topApp?.appName || topApp?.processName || ''}>
+                      <span>{topApp?.appName || topApp?.processName || 'No app yet'}</span>
+                      {topApp && <small>{formatDuration(topApp.seconds)}</small>}
+                    </strong>
+                  </div>
                   <div><span>Deep work</span><strong>{formatDuration(deepWorkSeconds)}</strong></div>
                   <div><span>Switches</span><strong>{typeof totalSwitches === 'number' ? totalSwitches : 'Unavailable'}</strong></div>
                 </div>

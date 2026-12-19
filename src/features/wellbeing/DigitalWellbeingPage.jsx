@@ -104,7 +104,7 @@ export default function DigitalWellbeingPage({
     return Array.from({ length: 14 }, (_, index) => dateKey(addDays(new Date(), -index)))
   }, [])
   const topApp = [...(range?.apps || [])].sort((left, right) => right.seconds - left.seconds)[0]
-  const deepestCategory = [...(range?.byCategory || [])].sort((left, right) => right.seconds - left.seconds)[0]
+  const categoryBreakdown = view === 'Today' ? summary?.byCategory : range?.byCategory
   const activeHours = new Set((range?.byHour || []).filter(row => row.seconds > 0).map(row => row.hour)).size
   const switchesPerHour = activeHours ? Math.round((range?.totalSwitches || 0) / activeHours) : 0
   const rangeDates = useMemo(() => {
@@ -253,9 +253,7 @@ export default function DigitalWellbeingPage({
             <header><span>Usage breakdown</span></header>
             <div className="wellbeing-category-list">
               {categories.map(category => {
-                const seconds = summary?.byCategory?.find(row => row.category === category)?.seconds
-                  || range?.byCategory?.find(row => row.category === category)?.seconds
-                  || 0
+                const seconds = categoryBreakdown?.find(row => row.category === category)?.seconds || 0
                 return (
                   <div key={category}>
                     <i style={{ backgroundColor: categoryColors[category] }} />
@@ -272,7 +270,10 @@ export default function DigitalWellbeingPage({
             <div className="wellbeing-app-ranking">
               {(range?.apps || []).slice(0, 6).map(app => (
                 <div key={app.processName}>
-                  <span><strong>{app.appName || app.processName}</strong><small>{formatDuration(app.seconds)}</small></span>
+                  <span title={`${app.appName || app.processName} · ${formatDuration(app.seconds)}`}>
+                    <strong>{app.appName || app.processName}</strong>
+                    <small>{formatDuration(app.seconds)}</small>
+                  </span>
                   <i><b style={{ width: `${topApp?.seconds ? app.seconds / topApp.seconds * 100 : 0}%` }} /></i>
                 </div>
               ))}
