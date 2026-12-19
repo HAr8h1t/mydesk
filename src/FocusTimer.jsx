@@ -29,12 +29,14 @@ export default function FocusTimer() {
       if (!active) return
       receivedUpdate = true
       setSession(nextSession)
+      setError('')
       if (nextSession) setFinishedSession(null)
     })
     const unsubscribeCompleted = api.onCompleted(completed => {
       if (!active) return
       setSession(null)
       setFinishedSession(completed)
+      setError('')
     })
     const unsubscribeTheme = api.onThemeUpdated(nextTheme => {
       if (active) setTheme(nextTheme)
@@ -43,6 +45,7 @@ export default function FocusTimer() {
       if (!active || receivedUpdate) return
       setSession(state.session)
       setTheme(state.theme)
+      setError('')
     }).catch(loadError => {
       if (active) setError(`The focus session could not be loaded: ${loadError.message}`)
     })
@@ -80,6 +83,7 @@ export default function FocusTimer() {
       } else if (result) {
         setSession(result)
       }
+      setError('')
     } catch (actionError) {
       setError(`The focus session could not be updated: ${actionError.message}`)
     } finally {

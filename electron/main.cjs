@@ -56,6 +56,7 @@ let focusShieldCandidate
 let databaseMaintenance = false
 let trackingEnabled = true
 let pendingDatabaseOperations = 0
+let shutdownHandled = false
 const pendingOperationWaiters = []
 
 app.setName('MyDesk')
@@ -85,6 +86,15 @@ function toggleMainWindow() {
     return
   }
   mainWindow.hide()
+}
+
+function shouldCloseToTray() {
+  try {
+    return settingsStore?.load().closeToTray !== false
+  } catch (error) {
+    console.error(`The close-to-tray preference could not be loaded: ${error.message}`)
+    return true
+  }
 }
 
 function sendMainWindowEvent(channel) {
@@ -289,7 +299,7 @@ function pauseFocusSession(id) {
   const paused = focusStore.pause(id)
   focusScheduler.refresh()
   broadcastFocusState()
-  return paused
+  return focusSessionSnapshot(paused)
 }
 
 function resumeFocusSession(id) {
@@ -297,7 +307,7 @@ function resumeFocusSession(id) {
   const resumed = focusStore.resume(id)
   focusScheduler.refresh()
   broadcastFocusState()
-  return resumed
+  return focusSessionSnapshot(resumed)
 }
 
 function finishFocusSession(id, cancel) {
@@ -409,6 +419,28 @@ function showFocusTimerWindow() {
   }
 }
 
+function refreshTrayMenu() {
+  if (!tray) return
+  const active = Boolean(focusStore?.active())
+  const items = [
+    { label: 'Open MyDesk', click: showMainWindow },
+    { label: 'Quick Capture', click: openQuickCaptureWindow },
+    { label: 'Start Focus Session', enabled: !active, click: startFocusFromShortcut },
+  ]
+  if (active) items.push({ label: 'Show Focus Timer', click: showFocusTimerWindow })
+  items.push(
+    { type: 'separator' },
+    {
+      label: 'Quit MyDesk',
+      click: () => {
+        app.isQuitting = true
+        app.quit()
+      },
+    },
+  )
+  tray.setContextMenu(Menu.buildFromTemplate(items))
+}
+
 function startWellbeingTracking() {
   if (!trackingEnabled) return
   startForegroundWindowHelper()
@@ -493,20 +525,7 @@ async function createTray() {
     return
   }
   tray.setToolTip('MyDesk')
-  tray.setContextMenu(Menu.buildFromTemplate([
-    {
-      label: 'Open MyDesk',
-      click: showMainWindow,
-    },
-    { type: 'separator' },
-    {
-      label: 'Quit MyDesk',
-      click: () => {
-        app.isQuitting = true
-        app.quit()
-      },
-    },
-  ]))
+  refreshTrayMenu()
   tray.on('double-click', () => {
     showMainWindow()
   })
@@ -669,11 +688,31 @@ function broadcastDataChanged(entityTypes) {
   })
 }
 
+function focusSessionSnapshot(session = focusStore?.active()) {
+  if (!session) return null
+  return {
+    id: session.id,
+    mode: session.mode,
+    taskId: session.taskId,
+    taskTitle: session.taskTitle,
+    project: session.project,
+    category: session.category,
+    startedAt: session.startedAt,
+    plannedEndAt: session.plannedEndAt,
+    targetMinutes: session.targetMinutes,
+    status: session.status,
+    pausedAt: session.pausedAt,
+    pausedRemainingSeconds: session.pausedRemainingSeconds,
+    remainingSeconds: session.remainingSeconds,
+  }
+}
+
 function broadcastFocusState() {
-  const active = focusStore?.active() || null
+  const active = focusSessionSnapshot()
   BrowserWindow.getAllWindows().forEach(window => {
     if (!window.isDestroyed()) window.webContents.send('focus:updated', active)
   })
+  refreshTrayMenu()
 }
 
 function broadcastFocusCompleted(session) {
@@ -1145,12 +1184,17 @@ registerIpcHandler('settings:save', async (_event, key, value) => {
       if (!window.isDestroyed()) window.webContents.send('app:shortcut-status', status)
     })
   }
-  if (key === 'theme') updateTitleBarTheme(value)
-  if (key === 'theme' && focusTimerWindow && !focusTimerWindow.isDestroyed()) {
-    focusTimerWindow.webContents.send('focus-timer:theme-updated', value)
+  if (key === 'theme') {
+    updateTitleBarTheme(value)
+    if (focusTimerWindow && !focusTimerWindow.isDestroyed()) {
+      focusTimerWindow.webContents.send('focus-timer:theme-updated', value)
+    }
   }
   if (key === 'focus-timer-always-on-top' && focusTimerWindow && !focusTimerWindow.isDestroyed()) {
     focusTimerWindow.setAlwaysOnTop(value)
+  }
+  if (key === 'close-to-tray' && app.getLoginItemSettings().openAtLogin) {
+    app.setLoginItemSettings({ openAtLogin: true, args: value ? ['--hidden'] : [] })
   }
   if (key === 'tracking-enabled') {
     trackingEnabled = value
@@ -1179,7 +1223,7 @@ registerIpcHandler('app:login-item-settings', () => ({
 registerIpcHandler('app:shortcut-status', () => shortcutManager?.getStatus() || {})
 registerIpcHandler('app:set-login-item-settings', (_event, openAtLogin) => {
   if (typeof openAtLogin !== 'boolean') throw new TypeError('Login startup must be enabled or disabled.')
-  app.setLoginItemSettings({ openAtLogin, args: ['--hidden'] })
+  app.setLoginItemSettings({ openAtLogin, args: openAtLogin && shouldCloseToTray() ? ['--hidden'] : [] })
   return { openAtLogin: app.getLoginItemSettings().openAtLogin }
 })
 registerIpcHandler('wellbeing:summary', (_event, dateKey) => {
@@ -1347,7 +1391,7 @@ registerAlarmToneIpc({
   getSettingsStore: () => settingsStore,
   getAlarmToneService: () => alarmToneService,
 })
-registerIpcHandler('focus:active', () => focusStore.active())
+registerIpcHandler('focus:active', () => focusSessionSnapshot())
 registerIpcHandler('focus:scheduled', () => focusStore.scheduled())
 registerIpcHandler('focus:save-scheduled', (_event, block) => {
   const saved = focusStore.saveScheduled(block)
@@ -1380,8 +1424,13 @@ registerIpcHandler('focus:pause', (_event, id) => {
 registerIpcHandler('focus:resume', (_event, id) => {
   return resumeFocusSession(id)
 })
+registerIpcHandler('focus:show-timer', () => {
+  if (!focusStore.active()) return false
+  showFocusTimerWindow()
+  return true
+})
 registerIpcHandler('focus-timer:state', () => ({
-  session: focusStore.active(),
+  session: focusSessionSnapshot(),
   theme: settingsStore.load().theme,
 }))
 registerIpcHandler('focus-timer:pause', (_event, id) => pauseFocusSession(id))
@@ -1638,6 +1687,19 @@ function showQuickCaptureWindow() {
   quickCaptureWindow.webContents.send('quick-capture:focus')
 }
 
+function openQuickCaptureWindow() {
+  if (!quickCaptureWindow || quickCaptureWindow.isDestroyed()) {
+    showQuickCaptureWindow()
+    return
+  }
+  clearTimeout(quickCaptureHideTimer)
+  clearTimeout(quickCaptureBlurTimer)
+  quickCaptureWindow.setOpacity(1)
+  quickCaptureWindow.show()
+  quickCaptureWindow.focus()
+  quickCaptureWindow.webContents.send('quick-capture:focus')
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     title: 'MyDesk',
@@ -1693,10 +1755,14 @@ function createWindow() {
     console.error(`MyDesk renderer failed to load (${errorCode}): ${errorDescription} (${validatedURL})`)
   })
   mainWindow.on('close', event => {
-    if (!app.isQuitting && tray) {
+    if (app.isQuitting) return
+    if (tray && shouldCloseToTray()) {
       event.preventDefault()
       mainWindow.hide()
+      return
     }
+    app.isQuitting = true
+    app.quit()
   })
   mainWindow.on('closed', () => {
     mainWindow = null
@@ -1740,7 +1806,8 @@ app.whenReady().then(async () => {
   })
 
   app.on('before-quit', () => {
-    if (app.isQuitting) return
+    if (shutdownHandled) return
+    shutdownHandled = true
     app.isQuitting = true
     try {
       const interrupted = focusStore?.interruptActive(new Date())

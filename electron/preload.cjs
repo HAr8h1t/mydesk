@@ -6,8 +6,6 @@ let quickCaptureFocusCallback
 let quickCaptureFocusPending = false
 let focusShortcutCallback
 let pendingFocusShortcut
-let focusShowCallback
-let pendingFocusShow = false
 ipcRenderer.on('notes:quick-capture', () => {
   if (quickCaptureCallback) quickCaptureCallback()
   else quickCapturePending = true
@@ -20,11 +18,6 @@ ipcRenderer.on('focus:start-requested', () => {
   if (focusShortcutCallback) focusShortcutCallback()
   else pendingFocusShortcut = true
 })
-ipcRenderer.on('focus:show-requested', () => {
-  if (focusShowCallback) focusShowCallback()
-  else pendingFocusShow = true
-})
-
 contextBridge.exposeInMainWorld('mydesk', {
   platform: process.platform,
 
@@ -146,6 +139,7 @@ contextBridge.exposeInMainWorld('mydesk', {
     finish: (id, discard = false) => ipcRenderer.invoke('focus:finish', id, discard),
     pause: id => ipcRenderer.invoke('focus:pause', id),
     resume: id => ipcRenderer.invoke('focus:resume', id),
+    showTimer: () => ipcRenderer.invoke('focus:show-timer'),
     recordManual: session => ipcRenderer.invoke('focus:record-manual', session),
     history: (startAt, endAt) => ipcRenderer.invoke('focus:history', startAt, endAt),
     summary: (startAt, endAt) => ipcRenderer.invoke('focus:summary', startAt, endAt),
@@ -167,16 +161,6 @@ contextBridge.exposeInMainWorld('mydesk', {
       }
       return () => {
         if (focusShortcutCallback === callback) focusShortcutCallback = undefined
-      }
-    },
-    onShortcutShow: callback => {
-      focusShowCallback = callback
-      if (pendingFocusShow) {
-        pendingFocusShow = false
-        callback()
-      }
-      return () => {
-        if (focusShowCallback === callback) focusShowCallback = undefined
       }
     },
     onError: callback => {

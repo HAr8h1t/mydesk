@@ -562,6 +562,9 @@ function App() {
   const [timelineInitialDate, setTimelineInitialDate] = useState('')
   const [theme, setTheme] = useState(() => readStorage('mydesk-theme', 'warm'))
   const [globalShortcuts, setGlobalShortcuts] = useState(defaultGlobalShortcuts)
+  const [focusNotificationsEnabled, setFocusNotificationsEnabled] = useState(true)
+  const [closeToTray, setCloseToTray] = useState(true)
+  const [focusTimerAlwaysOnTop, setFocusTimerAlwaysOnTop] = useState(true)
   const [settingsReady, setSettingsReady] = useState(() => !window.mydesk?.settings)
   const [settingsError, setSettingsError] = useState('')
   const [soundEffectsEnabled, setSoundEffectsEnabled] = useState(() => readStorage('mydesk-sound-effects-enabled', false))
@@ -647,6 +650,9 @@ function App() {
       if (!active) return
       setTheme(saved.theme)
       setGlobalShortcuts(saved.globalShortcuts || defaultGlobalShortcuts)
+      setFocusNotificationsEnabled(saved.focusNotificationsEnabled !== false)
+      setCloseToTray(saved.closeToTray !== false)
+      setFocusTimerAlwaysOnTop(saved.focusTimerAlwaysOnTop !== false)
       setAutoBackupEnabled(saved.autoBackupEnabled)
       setBackupDirectory(saved.backupDirectory)
       setSoundEffectsEnabled(saved.soundEffectsEnabled === true)
@@ -730,10 +736,8 @@ function App() {
         category: 'Deep Work',
       })
     })
-    const unsubscribeShow = api.onShortcutShow?.(() => setActiveView('Focus'))
     return () => {
       unsubscribeStart?.()
-      unsubscribeShow?.()
     }
   }, [])
 
@@ -1118,6 +1122,9 @@ function App() {
         setTheme(value)
       }
       if (key === 'global-shortcuts') setGlobalShortcuts(value)
+      if (key === 'focus-notifications-enabled') setFocusNotificationsEnabled(value)
+      if (key === 'close-to-tray') setCloseToTray(value)
+      if (key === 'focus-timer-always-on-top') setFocusTimerAlwaysOnTop(value)
       if (key === 'auto-backup-enabled') setAutoBackupEnabled(value)
       if (key === 'backup-directory') setBackupDirectory(value)
       if (key === 'sound-effects-enabled') setSoundEffectsEnabled(value)
@@ -1164,6 +1171,16 @@ function App() {
     } catch (error) {
       setFocusError(`The focus session could not be ended: ${error.message}`)
       return false
+    }
+  }
+
+  async function showFocusTimer() {
+    try {
+      const shown = await window.mydesk.focus.showTimer()
+      if (!shown) setFocusError('There is no active focus timer to show.')
+      else setFocusError('')
+    } catch (error) {
+      setFocusError(`The floating focus timer could not be shown: ${error.message}`)
     }
   }
 
@@ -1833,6 +1850,7 @@ function App() {
               onSetFocusShield={value => saveSetting('focus-shield-enabled', value)}
               onStart={startFocus}
               onFinish={finishFocus}
+              onShowTimer={showFocusTimer}
               onRecordManual={recordManualFocus}
             />
           )}
@@ -1936,6 +1954,9 @@ function App() {
               theme={theme}
               onSaveSetting={saveSetting}
               globalShortcuts={globalShortcuts}
+              focusNotificationsEnabled={focusNotificationsEnabled}
+              closeToTray={closeToTray}
+              focusTimerAlwaysOnTop={focusTimerAlwaysOnTop}
               autoBackupEnabled={autoBackupEnabled}
               backupDirectory={backupDirectory}
               soundEffectsEnabled={soundEffectsEnabled}
@@ -2687,7 +2708,7 @@ function formatDuration(seconds) {
   return hours ? `${hours}h ${minutes}m` : `${minutes}m`
 }
 
-function FocusPage({ tasks, activeSession, focusShieldEnabled, onSetFocusShield, onStart, onFinish, onRecordManual }) {
+function FocusPage({ tasks, activeSession, focusShieldEnabled, onSetFocusShield, onStart, onFinish, onShowTimer, onRecordManual }) {
   const [mode, setMode] = useState('focus')
   const [duration, setDuration] = useState(25)
   const [taskId, setTaskId] = useState('')
@@ -2909,6 +2930,7 @@ function FocusPage({ tasks, activeSession, focusShieldEnabled, onSetFocusShield,
           <div className="focus-session-track"><span style={{ width: `${progress}%` }} /></div>
           {activeSession ? (
             <div className="focus-session-controls">
+              <button type="button" className="calendar-today" onClick={onShowTimer}>Show floating timer</button>
               <button type="button" className="primary-button" onClick={() => finish(false)}>Finish session</button>
               <button type="button" className="calendar-today" onClick={() => finish(true)}>Discard</button>
             </div>
@@ -3025,6 +3047,9 @@ function SettingsPage({
   theme,
   onSaveSetting,
   globalShortcuts,
+  focusNotificationsEnabled,
+  closeToTray,
+  focusTimerAlwaysOnTop,
   autoBackupEnabled,
   backupDirectory,
   soundEffectsEnabled,
@@ -3377,7 +3402,19 @@ function SettingsPage({
             <input type="checkbox" checked={launchAtLogin} onChange={event => changeLaunchAtLogin(event.target.checked)} />
             <span>Launch MyDesk when I sign in</span>
           </label>
-          <p className="settings-description">Closing the window keeps MyDesk running in the system tray, so wellbeing tracking continues. Enable sign-in launch to resume tracking after you sign in; quitting MyDesk or shutting down Windows stops tracking.</p>
+          <label className="backup-toggle sound-preference-toggle">
+            <input type="checkbox" checked={closeToTray} onChange={event => onSaveSetting('close-to-tray', event.target.checked)} />
+            <span>Keep running when the main window closes</span>
+          </label>
+          <label className="backup-toggle sound-preference-toggle">
+            <input type="checkbox" checked={focusNotificationsEnabled} onChange={event => onSaveSetting('focus-notifications-enabled', event.target.checked)} />
+            <span>Show focus session notifications</span>
+          </label>
+          <label className="backup-toggle sound-preference-toggle">
+            <input type="checkbox" checked={focusTimerAlwaysOnTop} onChange={event => onSaveSetting('focus-timer-always-on-top', event.target.checked)} />
+            <span>Keep the floating Focus Timer on top</span>
+          </label>
+          <p className="settings-description">With keep-running enabled, closing MyDesk hides it in the tray and active focus sessions continue. Turn it off to quit when the main window closes; an active session is then marked interrupted. Explicitly quitting or shutting down Windows also stops the timer and records work up to the last saved active time. Sign-in launch resumes background tracking after you sign in.</p>
         </section>
       )}
 

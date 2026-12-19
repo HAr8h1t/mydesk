@@ -126,6 +126,26 @@ test('cancellation and interruption preserve distinct outcomes and actual work',
   assert.equal(focus.summaryForRange('2025-01-01T00:00:00.000Z', '2025-01-02T00:00:00.000Z').totalSeconds, 300)
 })
 
+test('recovering a paused focus session excludes paused wall-clock time', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mydesk-focus-paused-recovery-'))
+  const focus = new FocusStore(path.join(directory, 'focus.sqlite'))
+  t.after(() => {
+    focus.close()
+    fs.rmSync(directory, { recursive: true, force: true })
+  })
+
+  const started = focus.start({
+    id: 'paused-recovery',
+    mode: 'focus',
+    targetMinutes: 25,
+  }, new Date('2025-01-01T10:00:00.000Z'))
+  focus.pause(started.id, new Date('2025-01-01T10:03:00.000Z'))
+  const recovered = focus.interruptActive(new Date('2025-01-01T11:00:00.000Z'), true)
+  assert.equal(recovered.status, 'interrupted')
+  assert.equal(recovered.endedAt, '2025-01-01T10:03:00.000Z')
+  assert.equal(recovered.durationSeconds, 180)
+})
+
 test('migrates existing focus sessions without losing historical rows', t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mydesk-focus-migration-'))
   const databasePath = path.join(directory, 'focus.sqlite')

@@ -384,7 +384,7 @@ export default function StudioDashboard({
             <header className="premium-section-heading">
               <div>
                 <p className="premium-eyebrow">FOCUS</p>
-                <h2 id="focus-title">{activeFocus ? 'Session in progress' : 'Make time for deep work'}</h2>
+                <h2 id="focus-title">{activeFocus ? activeFocus.pausedAt ? 'Session paused' : 'Session in progress' : 'Make time for deep work'}</h2>
               </div>
               <button type="button" onClick={() => onNavigate('Focus')}>Open focus <Icon name="arrow" size={14} /></button>
             </header>
