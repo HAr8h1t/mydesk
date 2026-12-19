@@ -22,6 +22,7 @@ const { BackupScheduler } = require('./backup-scheduler.cjs')
 const { isTrustedIpcSender, isTrustedRendererUrl } = require('./ipc-security.cjs')
 const { createDatabaseSnapshot, inspectDatabaseBackup, updateAttachmentPaths } = require('./backup-service.cjs')
 const { ShortcutManager } = require('./shortcut-manager.cjs')
+const { createQuickReminder, isQuickCaptureRequestId } = require('./quick-capture.cjs')
 
 let taskStore
 let reminderStore
@@ -507,6 +508,12 @@ function registerIpcHandler(channel, handler) {
         }
       }
     }
+  })
+}
+
+function broadcastDataChanged(entityTypes) {
+  BrowserWindow.getAllWindows().forEach(window => {
+    if (!window.isDestroyed()) window.webContents.send('sync:updated', { entityTypes })
   })
 }
 
@@ -1003,21 +1010,31 @@ registerIpcHandler('wellbeing:set-app-category', (_event, processName, category)
     if (!window.isDestroyed()) window.webContents.send('wellbeing:updated', { dateKey: todayKey })
   })
   registerIpcHandler('quick-capture:submit', async (_event, rawText) => {
-    if (typeof rawText !== 'string' || rawText.length > 500) {
+    if (!rawText || typeof rawText !== 'object' || Array.isArray(rawText)
+      || !isQuickCaptureRequestId(rawText.requestId)
+      || Object.keys(rawText).some(key => !['requestId', 'text'].includes(key))) {
+      throw new TypeError('Quick capture requires a valid request id and text.')
+    }
+    if (typeof rawText.text !== 'string') throw new TypeError('Quick capture text must be a string.')
+    if (rawText.text.length > 500) {
       throw new TypeError('Quick capture must be no more than 500 characters.')
     }
-    const text = rawText.trim()
+    const text = rawText.text.trim()
     if (!text) return { ok: false, message: 'Enter a task, note, or focus command.' }
     const now = new Date()
     const timestamp = now.toISOString()
+    const requestId = rawText.requestId
     const noteCommand = text.match(/^\/note(?:\s+([\s\S]+))?$/i)
     const focusCommand = text.match(/^\/focus(?:\s+([\s\S]*))?$/i)
 
     if (noteCommand) {
       const body = (noteCommand[1] || '').trim()
       if (!body) return { ok: false, message: 'Add text after /note.' }
+      if (noteStore.list().some(note => note.id === requestId)) {
+        return { ok: true, message: 'This capture was already saved.' }
+      }
       noteStore.save({
-        id: randomUUID(),
+        id: requestId,
         title: 'Quick note',
         body: `${now.toLocaleString()}\n\n${body}`,
         category: 'Quick capture',
@@ -1026,7 +1043,21 @@ registerIpcHandler('wellbeing:set-app-category', (_event, processName, category)
         dailyDate: dateStamp(now),
       })
       reconcileSyncType('note')
+      broadcastDataChanged(['note'])
       return { ok: true, message: 'Quick note saved.' }
+    }
+
+    if (/^\/reminder(?:\s|$)/i.test(text)) {
+      const { ok, reminder, message } = createQuickReminder(text, requestId, now)
+      if (!ok) return { ok: false, message }
+      if (reminderStore.list().some(item => item.id === reminder.id)) {
+        return { ok: true, message: 'This capture was already saved.' }
+      }
+      reminderStore.save([...reminderStore.list(), reminder])
+      reconcileSyncType('reminder')
+      reminderScheduler.refresh()
+      broadcastDataChanged(['reminder'])
+      return { ok: true, message }
     }
 
     if (focusCommand) {
@@ -1041,11 +1072,14 @@ registerIpcHandler('wellbeing:set-app-category', (_event, processName, category)
         return { ok: false, message: 'Focus duration must be between 1 and 240 minutes.' }
       }
       const taskTitle = firstSpace < 0 ? '' : focusArguments.slice(firstSpace + 1).trim()
+      if (focusStore.exportAll().some(session => session.id === requestId)) {
+        return { ok: true, message: 'This focus capture was already started.' }
+      }
       const task = taskTitle
         ? taskStore.list().find(item => item.title.toLowerCase() === taskTitle.toLowerCase())
         : null
       const started = focusStore.start({
-        id: randomUUID(),
+        id: requestId,
         mode: 'focus',
         targetMinutes,
         taskId: task?.id || '',
@@ -1055,18 +1089,19 @@ registerIpcHandler('wellbeing:set-app-category', (_event, processName, category)
       }, now)
       reconcileSyncType('focus-session')
       focusScheduler.refresh()
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('sync:updated', { entityTypes: ['focus-session'] })
-      }
+      broadcastDataChanged(['focus-session'])
       return { ok: true, message: `Started ${targetMinutes} minutes of focus.` }
     }
 
     if (text.startsWith('/')) {
-      return { ok: false, message: 'Use /focus <minutes> [task name], /note <text>, or enter a task title.' }
+      return { ok: false, message: 'Use /focus <minutes> [task name], /note <text>, /reminder <time> [title], or enter a task title.' }
     }
     if (text.length > 240) return { ok: false, message: 'Task titles must be no more than 240 characters.' }
+    if (taskStore.list().some(task => task.id === requestId)) {
+      return { ok: true, message: 'This capture was already saved.' }
+    }
     const task = {
-      id: randomUUID(),
+      id: requestId,
       title: text,
       done: false,
       status: 'pending',
@@ -1096,11 +1131,10 @@ registerIpcHandler('wellbeing:set-app-category', (_event, processName, category)
     reconcileSyncType('task')
     reconcileSyncType('reminder')
     reminderScheduler.refresh()
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('sync:updated', { entityTypes: ['task'] })
-    }
+    broadcastDataChanged(['task'])
     return { ok: true, message: 'Task added for today.' }
   })
+  registerIpcHandler('quick-capture:shortcut', () => settingsStore.load().globalShortcuts.quickCapture)
   registerIpcHandler('quick-capture:hide', () => {
     hideQuickCaptureWindow()
     return true
@@ -1383,6 +1417,7 @@ function showQuickCaptureWindow() {
   }
   quickCaptureWindow.show()
   quickCaptureWindow.focus()
+  quickCaptureWindow.webContents.send('quick-capture:focus')
 }
 
 function createWindow() {

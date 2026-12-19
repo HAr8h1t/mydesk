@@ -2,6 +2,8 @@ const { contextBridge, ipcRenderer } = require('electron')
 
 let quickCaptureCallback
 let quickCapturePending = false
+let quickCaptureFocusCallback
+let quickCaptureFocusPending = false
 let focusShortcutCallback
 let pendingFocusShortcut
 let focusShowCallback
@@ -9,6 +11,10 @@ let pendingFocusShow = false
 ipcRenderer.on('notes:quick-capture', () => {
   if (quickCaptureCallback) quickCaptureCallback()
   else quickCapturePending = true
+})
+ipcRenderer.on('quick-capture:focus', () => {
+  if (quickCaptureFocusCallback) quickCaptureFocusCallback()
+  else quickCaptureFocusPending = true
 })
 ipcRenderer.on('focus:start-requested', () => {
   if (focusShortcutCallback) focusShortcutCallback()
@@ -39,8 +45,19 @@ contextBridge.exposeInMainWorld('mydesk', {
       return () => ipcRenderer.removeListener('wellbeing:updated', listener)
     },
     quickCapture: {
-      submit: text => ipcRenderer.invoke('quick-capture:submit', text),
+      submit: payload => ipcRenderer.invoke('quick-capture:submit', payload),
+      shortcut: () => ipcRenderer.invoke('quick-capture:shortcut'),
       hide: () => ipcRenderer.invoke('quick-capture:hide'),
+      onFocusRequested: callback => {
+        quickCaptureFocusCallback = callback
+        if (quickCaptureFocusPending) {
+          quickCaptureFocusPending = false
+          callback()
+        }
+        return () => {
+          if (quickCaptureFocusCallback === callback) quickCaptureFocusCallback = undefined
+        }
+      },
     },
     focusShield: {
       onAlert: callback => {
