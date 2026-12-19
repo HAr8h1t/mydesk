@@ -4,6 +4,11 @@
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",
+  "description": "MyDesk local-first productivity workspace",
+  "author": {
+    "name": "HAr8h1t",
+    "email": "noreply@mydesk.local"
+  },
   "scripts": {
     "dev": "node electron/dev.mjs",
     "build": "vite build",
@@ -44,6 +49,10 @@
   "build": {
     "appId": "com.mydesk.app",
     "productName": "MyDesk",
+    "artifactName": "MyDesk-Setup-${version}.${ext}",
+    "asar": true,
+    "copyright": "Copyright © 2026 MyDesk",
+    "icon": "build/icon.ico",
     "directories": {
       "output": "release"
     },
@@ -57,7 +66,21 @@
       "!node_modules/@aparajita/**"
     ],
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "icon": "build/icon.ico",
+      "artifactName": "MyDesk-Setup-${version}.${ext}",
+      "requestedExecutionLevel": "asInvoker"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "MyDesk",
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true
     }
   },
   "allowScripts": {

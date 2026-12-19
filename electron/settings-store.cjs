@@ -13,6 +13,8 @@ const settingKeys = new Set([
   'sound-effects-enabled',
   'ui-sound-volume',
   'alarm-tone',
+  'focus-shield-enabled',
+  'tracking-enabled',
 ])
 
 function isAlarmTone(value) {
@@ -59,6 +61,8 @@ class SettingsStore {
       backupDirectory: typeof settings['backup-directory'] === 'string' ? settings['backup-directory'] : '',
       lastAutoBackupAt: typeof settings['last-auto-backup-at'] === 'string' ? settings['last-auto-backup-at'] : '',
       soundEffectsEnabled: settings['sound-effects-enabled'] === true,
+      focusShieldEnabled: settings['focus-shield-enabled'] === true,
+      trackingEnabled: settings['tracking-enabled'] !== false,
       uiSoundVolume: Number.isFinite(settings['ui-sound-volume'])
         ? Math.min(1, Math.max(0, settings['ui-sound-volume']))
         : 0.25,
@@ -94,6 +98,12 @@ class SettingsStore {
     }
     if (key === 'sound-effects-enabled' && typeof value !== 'boolean') {
       throw new TypeError('Sound effects must be enabled or disabled.')
+    }
+    if (key === 'focus-shield-enabled' && typeof value !== 'boolean') {
+      throw new TypeError('Focus Shield must be enabled or disabled.')
+    }
+    if (key === 'tracking-enabled' && typeof value !== 'boolean') {
+      throw new TypeError('Digital wellbeing tracking must be enabled or disabled.')
     }
     if (key === 'ui-sound-volume' && (!Number.isFinite(value) || value < 0 || value > 1)) {
       throw new TypeError('Sound volume must be between 0 and 1.')
