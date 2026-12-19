@@ -1,0 +1,78 @@
+name: Build & Release Windows Installer
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Determine release tag
+        id: meta
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          if [ "$EVENT_NAME" = "push" ]; then
+            TAG="$REF_NAME"
+          else
+            TAG="v${PKG_VERSION}"
+          fi
+          echo "version=$PKG_VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Verify installer icon exists
+        shell: bash
+        run: |
+          if [ ! -f "build/icon.ico" ]; then
+            echo "::error::Missing build/icon.ico required by package.json"
+            exit 1
+          fi
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Build Windows NSIS installer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --win nsis --publish never
+
+      - name: Verify single setup exe was generated
+        shell: bash
+        run: |
+          shopt -s nullglob
+          EXES=(release/MyDesk-Setup-*.exe)
+          if [ "${#EXES[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly 1 setup exe in release/, found ${#EXES[@]}."
+            ls -la release/ || true
+            exit 1
+          fi
+          ls -lh "${EXES[0]}"
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: MyDesk ${{ steps.meta.outputs.tag }}
+          files: release/MyDesk-Setup-*.exe
+          generate_release_notes: true
+          make_latest: 'true'
