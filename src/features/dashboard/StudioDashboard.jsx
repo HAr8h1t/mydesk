@@ -152,7 +152,9 @@ export default function StudioDashboard({
   const deepWorkSeconds = wellbeingSummary?.byCategory?.find(item => item.category === 'Deep Work')?.seconds || 0
   const totalSwitches = wellbeingSummary?.totalSwitches
   const remaining = activeFocus
-    ? Math.max(0, Math.ceil((Date.parse(activeFocus.plannedEndAt) - now.getTime()) / 1000))
+    ? activeFocus.pausedAt
+      ? activeFocus.pausedRemainingSeconds
+      : Math.max(0, Math.ceil((Date.parse(activeFocus.plannedEndAt) - now.getTime()) / 1000))
     : focusPreset * 60
   const focusProgress = activeFocus
     ? Math.max(0, Math.min(100, (1 - remaining / (activeFocus.targetMinutes * 60)) * 100))
@@ -382,7 +384,7 @@ export default function StudioDashboard({
             <header className="premium-section-heading">
               <div>
                 <p className="premium-eyebrow">FOCUS</p>
-                <h2 id="focus-title">{activeFocus ? 'Session in progress' : 'Make time for deep work'}</h2>
+                <h2 id="focus-title">{activeFocus ? activeFocus.pausedAt ? 'Session paused' : 'Session in progress' : 'Make time for deep work'}</h2>
               </div>
               <button type="button" onClick={() => onNavigate('Focus')}>Open focus <Icon name="arrow" size={14} /></button>
             </header>

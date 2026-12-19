@@ -2,11 +2,22 @@ const { contextBridge, ipcRenderer } = require('electron')
 
 let quickCaptureCallback
 let quickCapturePending = false
+let quickCaptureFocusCallback
+let quickCaptureFocusPending = false
+let focusShortcutCallback
+let pendingFocusShortcut
 ipcRenderer.on('notes:quick-capture', () => {
   if (quickCaptureCallback) quickCaptureCallback()
   else quickCapturePending = true
 })
-
+ipcRenderer.on('quick-capture:focus', () => {
+  if (quickCaptureFocusCallback) quickCaptureFocusCallback()
+  else quickCaptureFocusPending = true
+})
+ipcRenderer.on('focus:start-requested', () => {
+  if (focusShortcutCallback) focusShortcutCallback()
+  else pendingFocusShortcut = true
+})
 contextBridge.exposeInMainWorld('mydesk', {
   platform: process.platform,
 
@@ -27,8 +38,19 @@ contextBridge.exposeInMainWorld('mydesk', {
       return () => ipcRenderer.removeListener('wellbeing:updated', listener)
     },
     quickCapture: {
-      submit: text => ipcRenderer.invoke('quick-capture:submit', text),
+      submit: payload => ipcRenderer.invoke('quick-capture:submit', payload),
+      shortcut: () => ipcRenderer.invoke('quick-capture:shortcut'),
       hide: () => ipcRenderer.invoke('quick-capture:hide'),
+      onFocusRequested: callback => {
+        quickCaptureFocusCallback = callback
+        if (quickCaptureFocusPending) {
+          quickCaptureFocusPending = false
+          callback()
+        }
+        return () => {
+          if (quickCaptureFocusCallback === callback) quickCaptureFocusCallback = undefined
+        }
+      },
     },
     focusShield: {
       onAlert: callback => {
@@ -41,6 +63,12 @@ contextBridge.exposeInMainWorld('mydesk', {
   app: {
     getLoginItemSettings: () => ipcRenderer.invoke('app:login-item-settings'),
     setLoginItemSettings: openAtLogin => ipcRenderer.invoke('app:set-login-item-settings', openAtLogin),
+    shortcutStatus: () => ipcRenderer.invoke('app:shortcut-status'),
+    onShortcutStatus: callback => {
+      const listener = (_event, status) => callback(status)
+      ipcRenderer.on('app:shortcut-status', listener)
+      return () => ipcRenderer.removeListener('app:shortcut-status', listener)
+    },
   },
   tasks: {
     load: () => ipcRenderer.invoke('tasks:list'),
@@ -109,6 +137,9 @@ contextBridge.exposeInMainWorld('mydesk', {
     deleteScheduled: id => ipcRenderer.invoke('focus:delete-scheduled', id),
     start: session => ipcRenderer.invoke('focus:start', session),
     finish: (id, discard = false) => ipcRenderer.invoke('focus:finish', id, discard),
+    pause: id => ipcRenderer.invoke('focus:pause', id),
+    resume: id => ipcRenderer.invoke('focus:resume', id),
+    showTimer: () => ipcRenderer.invoke('focus:show-timer'),
     recordManual: session => ipcRenderer.invoke('focus:record-manual', session),
     history: (startAt, endAt) => ipcRenderer.invoke('focus:history', startAt, endAt),
     summary: (startAt, endAt) => ipcRenderer.invoke('focus:summary', startAt, endAt),
@@ -116,6 +147,21 @@ contextBridge.exposeInMainWorld('mydesk', {
       const listener = (_event, session) => callback(session)
       ipcRenderer.on('focus:completed', listener)
       return () => ipcRenderer.removeListener('focus:completed', listener)
+    },
+    onUpdated: callback => {
+      const listener = (_event, session) => callback(session)
+      ipcRenderer.on('focus:updated', listener)
+      return () => ipcRenderer.removeListener('focus:updated', listener)
+    },
+    onShortcutStart: callback => {
+      focusShortcutCallback = callback
+      if (pendingFocusShortcut) {
+        pendingFocusShortcut = false
+        callback()
+      }
+      return () => {
+        if (focusShortcutCallback === callback) focusShortcutCallback = undefined
+      }
     },
     onError: callback => {
       const listener = (_event, message) => callback(message)

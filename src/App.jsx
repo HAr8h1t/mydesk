@@ -34,6 +34,16 @@ const eventCategories = [
 const taskPriorities = ['Low', 'Medium', 'High', 'Urgent']
 const taskStatuses = ['pending', 'postponed', 'completed']
 const reminderRepeats = ['none', 'daily', 'weekly', 'monthly']
+const defaultGlobalShortcuts = {
+  quickCapture: 'Control+Alt+Space',
+  startFocus: 'Control+Alt+F',
+  toggleMainWindow: 'Control+Alt+M',
+}
+const shortcutLabels = {
+  quickCapture: 'Quick Capture',
+  startFocus: 'Start Focus Session',
+  toggleMainWindow: 'Show / Hide MyDesk',
+}
 
 const initialNotes = [
   {
@@ -402,9 +412,17 @@ function timelineActivities(date, tasks, events, notes, history, reminders, alar
         title: session.mode === 'break' ? 'Break session' : session.taskTitle || 'Focus session',
         time: formatClock(session.startedAt),
         sortTime: localTimeKey(session.startedAt),
-        status: session.status === 'completed' ? 'completed' : 'pending',
+        status: session.status === 'completed'
+          ? 'completed'
+          : session.status === 'interrupted'
+            ? 'interrupted'
+            : session.status === 'cancelled'
+              ? 'cancelled'
+              : 'pending',
         detail: [
-          session.status === 'completed' ? `${duration} min` : `${session.targetMinutes} min planned`,
+          ['completed', 'interrupted'].includes(session.status)
+            ? `${duration} min${session.status === 'interrupted' ? ' before interruption' : ''}`
+            : session.status === 'cancelled' ? 'Cancelled' : `${session.targetMinutes} min planned`,
           session.category,
         ].filter(Boolean).join(' · '),
       })
@@ -543,6 +561,10 @@ function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readStorage('mydesk-sidebar-collapsed', false))
   const [timelineInitialDate, setTimelineInitialDate] = useState('')
   const [theme, setTheme] = useState(() => readStorage('mydesk-theme', 'warm'))
+  const [globalShortcuts, setGlobalShortcuts] = useState(defaultGlobalShortcuts)
+  const [focusNotificationsEnabled, setFocusNotificationsEnabled] = useState(true)
+  const [closeToTray, setCloseToTray] = useState(true)
+  const [focusTimerAlwaysOnTop, setFocusTimerAlwaysOnTop] = useState(true)
   const [settingsReady, setSettingsReady] = useState(() => !window.mydesk?.settings)
   const [settingsError, setSettingsError] = useState('')
   const [soundEffectsEnabled, setSoundEffectsEnabled] = useState(() => readStorage('mydesk-sound-effects-enabled', false))
@@ -627,6 +649,10 @@ function App() {
     database.load().then(async saved => {
       if (!active) return
       setTheme(saved.theme)
+      setGlobalShortcuts(saved.globalShortcuts || defaultGlobalShortcuts)
+      setFocusNotificationsEnabled(saved.focusNotificationsEnabled !== false)
+      setCloseToTray(saved.closeToTray !== false)
+      setFocusTimerAlwaysOnTop(saved.focusTimerAlwaysOnTop !== false)
       setAutoBackupEnabled(saved.autoBackupEnabled)
       setBackupDirectory(saved.backupDirectory)
       setSoundEffectsEnabled(saved.soundEffectsEnabled === true)
@@ -686,11 +712,32 @@ function App() {
           : task))
       }
     })
+    const unsubscribeUpdated = database.onUpdated?.(session => setActiveFocus(session))
     const unsubscribeError = database.onError(message => setFocusError(message))
     return () => {
       active = false
       unsubscribeCompleted()
+      unsubscribeUpdated?.()
       unsubscribeError()
+    }
+  }, [])
+
+  useEffect(() => {
+    const api = window.mydesk?.focus
+    if (!api) return undefined
+    const unsubscribeStart = api.onShortcutStart?.(() => {
+      setActiveView('Focus')
+      void startFocus({
+        id: createId(),
+        mode: 'focus',
+        targetMinutes: 25,
+        taskId: '',
+        taskTitle: '',
+        category: 'Deep Work',
+      })
+    })
+    return () => {
+      unsubscribeStart?.()
     }
   }, [])
 
@@ -1074,6 +1121,10 @@ function App() {
       if (key === 'theme') {
         setTheme(value)
       }
+      if (key === 'global-shortcuts') setGlobalShortcuts(value)
+      if (key === 'focus-notifications-enabled') setFocusNotificationsEnabled(value)
+      if (key === 'close-to-tray') setCloseToTray(value)
+      if (key === 'focus-timer-always-on-top') setFocusTimerAlwaysOnTop(value)
       if (key === 'auto-backup-enabled') setAutoBackupEnabled(value)
       if (key === 'backup-directory') setBackupDirectory(value)
       if (key === 'sound-effects-enabled') setSoundEffectsEnabled(value)
@@ -1120,6 +1171,16 @@ function App() {
     } catch (error) {
       setFocusError(`The focus session could not be ended: ${error.message}`)
       return false
+    }
+  }
+
+  async function showFocusTimer() {
+    try {
+      const shown = await window.mydesk.focus.showTimer()
+      if (!shown) setFocusError('There is no active focus timer to show.')
+      else setFocusError('')
+    } catch (error) {
+      setFocusError(`The floating focus timer could not be shown: ${error.message}`)
     }
   }
 
@@ -1789,6 +1850,7 @@ function App() {
               onSetFocusShield={value => saveSetting('focus-shield-enabled', value)}
               onStart={startFocus}
               onFinish={finishFocus}
+              onShowTimer={showFocusTimer}
               onRecordManual={recordManualFocus}
             />
           )}
@@ -1891,6 +1953,10 @@ function App() {
             <SettingsPage
               theme={theme}
               onSaveSetting={saveSetting}
+              globalShortcuts={globalShortcuts}
+              focusNotificationsEnabled={focusNotificationsEnabled}
+              closeToTray={closeToTray}
+              focusTimerAlwaysOnTop={focusTimerAlwaysOnTop}
               autoBackupEnabled={autoBackupEnabled}
               backupDirectory={backupDirectory}
               soundEffectsEnabled={soundEffectsEnabled}
@@ -2104,7 +2170,9 @@ function Dashboard({
   const topApps = [...(wellbeingSummary?.apps || [])].sort((left, right) => right.seconds - left.seconds).slice(0, 3)
   const longestAppSeconds = topApps[0]?.seconds || 0
   const secondsRemaining = activeFocus
-    ? Math.max(0, Math.ceil((Date.parse(activeFocus.plannedEndAt) - now.getTime()) / 1000))
+    ? activeFocus.pausedAt
+      ? activeFocus.pausedRemainingSeconds
+      : Math.max(0, Math.ceil((Date.parse(activeFocus.plannedEndAt) - now.getTime()) / 1000))
     : 0
   const greetingText = now.getHours() < 12 ? 'Good morning' : now.getHours() < 18 ? 'Good afternoon' : 'Good evening'
   const formattedDate = new Intl.DateTimeFormat('en', { weekday: 'long', month: 'long', day: 'numeric' }).format(now)
@@ -2640,7 +2708,7 @@ function formatDuration(seconds) {
   return hours ? `${hours}h ${minutes}m` : `${minutes}m`
 }
 
-function FocusPage({ tasks, activeSession, focusShieldEnabled, onSetFocusShield, onStart, onFinish, onRecordManual }) {
+function FocusPage({ tasks, activeSession, focusShieldEnabled, onSetFocusShield, onStart, onFinish, onShowTimer, onRecordManual }) {
   const [mode, setMode] = useState('focus')
   const [duration, setDuration] = useState(25)
   const [taskId, setTaskId] = useState('')
@@ -2717,7 +2785,9 @@ function FocusPage({ tasks, activeSession, focusShieldEnabled, onSetFocusShield,
   const selectedTask = tasks.find(task => task.id === taskId)
   const trackedTask = activeSession?.taskId ? tasks.find(task => task.id === activeSession.taskId) : selectedTask
   const remaining = activeSession
-    ? Math.max(0, Math.ceil((Date.parse(activeSession.plannedEndAt) - now) / 1000))
+    ? activeSession.pausedAt
+      ? activeSession.pausedRemainingSeconds
+      : Math.max(0, Math.ceil((Date.parse(activeSession.plannedEndAt) - now) / 1000))
     : duration * 60
   const progress = activeSession
     ? Math.min(100, Math.max(0, 100 - remaining / (activeSession.targetMinutes * 60) * 100))
@@ -2853,13 +2923,14 @@ function FocusPage({ tasks, activeSession, focusShieldEnabled, onSetFocusShield,
 
       <section className="focus-session-grid">
         <article className="focus-session-card surface-card">
-          <div className="focus-session-heading"><span className="focus-session-icon"><Icon name="clock" size={20} /></span><div><p className="eyebrow">{activeSession ? 'SESSION IN PROGRESS' : 'POMODORO TIMER'}</p><h2>{activeSession ? (activeSession.mode === 'break' ? 'Take a breather' : activeSession.taskTitle || 'Stay with it') : 'Set your next focus'}</h2></div></div>
+          <div className="focus-session-heading"><span className="focus-session-icon"><Icon name="clock" size={20} /></span><div><p className="eyebrow">{activeSession ? activeSession.pausedAt ? 'SESSION PAUSED' : 'SESSION IN PROGRESS' : 'POMODORO TIMER'}</p><h2>{activeSession ? (activeSession.mode === 'break' ? 'Take a breather' : activeSession.taskTitle || 'Stay with it') : 'Set your next focus'}</h2></div></div>
           <div className={`focus-session-clock ${activeSession ? 'focus-session-clock-active' : ''}`} aria-live="polite">
             {String(Math.floor(remaining / 60)).padStart(2, '0')}:{String(remaining % 60).padStart(2, '0')}
           </div>
           <div className="focus-session-track"><span style={{ width: `${progress}%` }} /></div>
           {activeSession ? (
             <div className="focus-session-controls">
+              <button type="button" className="calendar-today" onClick={onShowTimer}>Show floating timer</button>
               <button type="button" className="primary-button" onClick={() => finish(false)}>Finish session</button>
               <button type="button" className="calendar-today" onClick={() => finish(true)}>Discard</button>
             </div>
@@ -2975,6 +3046,10 @@ function FocusPage({ tasks, activeSession, focusShieldEnabled, onSetFocusShield,
 function SettingsPage({
   theme,
   onSaveSetting,
+  globalShortcuts,
+  focusNotificationsEnabled,
+  closeToTray,
+  focusTimerAlwaysOnTop,
   autoBackupEnabled,
   backupDirectory,
   soundEffectsEnabled,
@@ -2992,6 +3067,9 @@ function SettingsPage({
   const [toneError, setToneError] = useState('')
   const [launchAtLogin, setLaunchAtLogin] = useState(false)
   const [loginSettingAvailable, setLoginSettingAvailable] = useState(false)
+  const [shortcutStatus, setShortcutStatus] = useState({})
+  const [recordingShortcut, setRecordingShortcut] = useState('')
+  const [shortcutError, setShortcutError] = useState('')
   const ringtoneInput = useRef(null)
   useEffect(() => () => stopTonePreview(), [])
   useEffect(() => {
@@ -3006,6 +3084,72 @@ function SettingsPage({
     })
     return () => { active = false }
   }, [onSetError])
+  useEffect(() => {
+    const appApi = window.mydesk?.app
+    if (!appApi?.shortcutStatus) return undefined
+    let active = true
+    const unsubscribe = appApi.onShortcutStatus?.(status => {
+      if (active) setShortcutStatus(status)
+    })
+    appApi.shortcutStatus().then(status => {
+      if (active) setShortcutStatus(status)
+    }).catch(error => {
+      if (active) setShortcutError(`Shortcut status could not be loaded: ${error.message}`)
+    })
+    return () => {
+      active = false
+      unsubscribe?.()
+    }
+  }, [])
+
+  function displayShortcut(accelerator) {
+    return accelerator.replace('Control', 'Ctrl').replace('Super', 'Win')
+  }
+
+  function recordShortcutKey(action, event) {
+    event.preventDefault()
+    event.stopPropagation()
+    if (event.key === 'Escape') {
+      setRecordingShortcut('')
+      setShortcutError('')
+      return
+    }
+    if (['Control', 'Alt', 'Shift', 'Meta'].includes(event.key)) return
+    if (!event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
+      setShortcutError('Include at least one modifier such as Ctrl or Alt.')
+      return
+    }
+    const key = event.code === 'Space'
+      ? 'Space'
+      : event.key.length === 1
+        ? event.key.toUpperCase()
+        : ({ ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right' }[event.key] || event.key)
+    const modifiers = [
+      event.ctrlKey && 'Control',
+      event.altKey && 'Alt',
+      event.shiftKey && 'Shift',
+      event.metaKey && 'Super',
+    ].filter(Boolean)
+    const accelerator = [...modifiers, key].join('+')
+    if (Object.entries(globalShortcuts).some(([otherAction, value]) => otherAction !== action && value === accelerator)) {
+      setShortcutError('That shortcut is already assigned to another MyDesk action.')
+      return
+    }
+    const updated = { ...globalShortcuts, [action]: accelerator }
+    onSaveSetting('global-shortcuts', updated).then(saved => {
+      if (saved) {
+        setRecordingShortcut('')
+        setShortcutError('')
+      }
+    })
+  }
+
+  async function restoreShortcuts() {
+    setShortcutError('')
+    if (await onSaveSetting('global-shortcuts', defaultGlobalShortcuts)) {
+      setRecordingShortcut('')
+    }
+  }
   const themes = [
     { id: 'warm', label: 'Warm', description: 'Soft, familiar neutrals' },
     { id: 'dark', label: 'Dark', description: 'A quieter low-light palette' },
@@ -3218,6 +3362,39 @@ function SettingsPage({
         {toneError && <p className="sound-tone-error" role="alert">{toneError}</p>}
       </section>
 
+      <section className="settings-card surface-card">
+        <div className="section-heading">
+          <div><p className="eyebrow">KEYBOARD</p><h2>Global shortcuts</h2></div>
+          <button type="button" className="calendar-today" onClick={restoreShortcuts}>Restore defaults</button>
+        </div>
+        <p className="settings-description">Shortcuts work while another app is active. Select Record, then press a key combination. Escape cancels recording.</p>
+        <div className="shortcut-preference-list">
+          {Object.entries(shortcutLabels).map(([action, label]) => {
+            const status = shortcutStatus[action]
+            return (
+              <div className="shortcut-preference-row" key={action}>
+                <span><strong>{label}</strong><small>{status?.message || 'Shortcut status unavailable.'}</small></span>
+                <button
+                  type="button"
+                  className={recordingShortcut === action ? 'shortcut-recording' : ''}
+                  onClick={() => {
+                    setShortcutError('')
+                    setRecordingShortcut(action)
+                  }}
+                  onKeyDown={event => {
+                    if (recordingShortcut === action) recordShortcutKey(action, event)
+                  }}
+                  aria-pressed={recordingShortcut === action}
+                >
+                  {recordingShortcut === action ? 'Press shortcut…' : displayShortcut(globalShortcuts[action])}
+                </button>
+              </div>
+            )
+          })}
+        </div>
+        {shortcutError && <p className="task-form-error" role="alert">{shortcutError}</p>}
+      </section>
+
       {loginSettingAvailable && (
         <section className="settings-card surface-card">
           <div className="section-heading"><div><p className="eyebrow">BACKGROUND PRODUCTIVITY</p><h2>Startup &amp; tray</h2></div></div>
@@ -3225,7 +3402,19 @@ function SettingsPage({
             <input type="checkbox" checked={launchAtLogin} onChange={event => changeLaunchAtLogin(event.target.checked)} />
             <span>Launch MyDesk when I sign in</span>
           </label>
-          <p className="settings-description">Closing the window keeps MyDesk running in the system tray, so wellbeing tracking continues. Enable sign-in launch to resume tracking after you sign in; quitting MyDesk or shutting down Windows stops tracking.</p>
+          <label className="backup-toggle sound-preference-toggle">
+            <input type="checkbox" checked={closeToTray} onChange={event => onSaveSetting('close-to-tray', event.target.checked)} />
+            <span>Keep running when the main window closes</span>
+          </label>
+          <label className="backup-toggle sound-preference-toggle">
+            <input type="checkbox" checked={focusNotificationsEnabled} onChange={event => onSaveSetting('focus-notifications-enabled', event.target.checked)} />
+            <span>Show focus session notifications</span>
+          </label>
+          <label className="backup-toggle sound-preference-toggle">
+            <input type="checkbox" checked={focusTimerAlwaysOnTop} onChange={event => onSaveSetting('focus-timer-always-on-top', event.target.checked)} />
+            <span>Keep the floating Focus Timer on top</span>
+          </label>
+          <p className="settings-description">With keep-running enabled, closing MyDesk hides it in the tray and active focus sessions continue. Turn it off to quit when the main window closes; an active session is then marked interrupted. Explicitly quitting or shutting down Windows also stops the timer and records work up to the last saved active time. Sign-in launch resumes background tracking after you sign in.</p>
         </section>
       )}
 
@@ -3394,7 +3583,7 @@ function TimelinePage({ tasks, events, notes, reminders, alarmHistory, focusRevi
           <option value="all">All activity</option><option value="task">Tasks</option><option value="event">Events</option><option value="focus">Focus sessions</option><option value="reminder">Reminders</option><option value="alarm">Alarms</option><option value="note">Notes</option><option value="activity">Schedule changes</option>
         </select></label>
         <label className="timeline-select-label"><span>Status</span><select aria-label="Filter timeline by status" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}>
-          <option value="all">Any status</option><option value="scheduled">Scheduled</option><option value="triggered">Triggered</option><option value="pending">Pending</option><option value="completed">Completed</option><option value="postponed">Postponed</option><option value="changed">Changed</option><option value="created">Created</option>
+          <option value="all">Any status</option><option value="scheduled">Scheduled</option><option value="triggered">Triggered</option><option value="pending">Pending</option><option value="completed">Completed</option><option value="interrupted">Interrupted</option><option value="cancelled">Cancelled</option><option value="postponed">Postponed</option><option value="changed">Changed</option><option value="created">Created</option>
         </select></label>
         <button type="button" className="calendar-today timeline-compare-toggle" onClick={() => setCompareDate(value => value || dateKey(addDays(parseDateKey(selectedDate), -1)))}>{compareDate ? 'Comparing days' : 'Compare days'}</button>
       </section>

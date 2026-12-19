@@ -90,8 +90,8 @@ support and some advanced capabilities remain under development.
                                       libraries
 
   Settings                            Themes, sound effects and personal
-                                      alarm tones, notifications, backups
-                                      and data export
+                                      alarm tones, global shortcuts,
+                                      tray behavior, backups and data export
   -----------------------------------------------------------------------
 
 ### Future possibilities
@@ -314,8 +314,9 @@ Release checklist:
 2. Run `npm run dist`.
 3. Install `release/MyDesk-Setup-<version>.exe`.
 4. Launch MyDesk from the desktop or Start Menu shortcut.
-5. Verify close/reopen persistence and all main pages.
-6. Verify an upgrade preserves existing tasks and wellbeing history.
+5. Verify tray actions, shortcuts, focus pause/resume, and timer behavior.
+6. Verify close/reopen persistence and all main pages.
+7. Verify an upgrade preserves existing tasks and wellbeing history.
 
 ## Repository structure
 
@@ -431,6 +432,21 @@ deleted. Alarm cards provide explicit Set/Turn off, Edit and Delete actions.
 Focus sessions support a timer, manual time entry, task links, session history,
 daily and weekly totals, and updating task actual-time totals. Themes include
 warm, dark, ocean and forest palettes.
+
+Global shortcuts open Quick Capture, start a focus session, or show/hide
+MyDesk. The system tray can open MyDesk, Quick Capture, start a session, show
+the active timer, or explicitly quit. Closing the main window hides the app by
+default; this can be disabled in Settings.
+
+Each focus session is stored in SQLite with timestamp-based timing. Its compact
+floating timer has pause, resume, end and cancel controls; hiding the timer or
+main window does not stop the session. The focus shortcut reopens the timer
+when a session is already active. Focus notifications, close-to-tray behavior
+and timer always-on-top are configurable in Settings. Explicitly quitting or
+shutting down marks an unfinished session interrupted and records work up to
+the quit time. After a crash, recovery conservatively records work up to the
+last 15-second activity heartbeat instead of counting time while MyDesk was
+not running.
 
 Manual backups create a validated SQLite snapshot and a companion folder for
 note attachments. Scheduled backups run daily while MyDesk is open and retain

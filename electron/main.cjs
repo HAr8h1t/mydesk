@@ -21,6 +21,8 @@ const { AuthService, EncryptedCredentialStore } = require('./auth-service.cjs')
 const { BackupScheduler } = require('./backup-scheduler.cjs')
 const { isTrustedIpcSender, isTrustedRendererUrl } = require('./ipc-security.cjs')
 const { createDatabaseSnapshot, inspectDatabaseBackup, updateAttachmentPaths } = require('./backup-service.cjs')
+const { ShortcutManager } = require('./shortcut-manager.cjs')
+const { createQuickReminder, isQuickCaptureRequestId } = require('./quick-capture.cjs')
 
 let taskStore
 let reminderStore
@@ -35,8 +37,11 @@ let alarmToneService
 let syncStore
 let authService
 let backupScheduler
+let shortcutManager
 let mainWindow
 let quickCaptureWindow
+let focusTimerWindow
+let focusTimerReady = false
 let tray
 let databasePath
 let wellbeingStore
@@ -51,6 +56,7 @@ let focusShieldCandidate
 let databaseMaintenance = false
 let trackingEnabled = true
 let pendingDatabaseOperations = 0
+let shutdownHandled = false
 const pendingOperationWaiters = []
 
 app.setName('MyDesk')
@@ -60,11 +66,54 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', () => {
-    if (!mainWindow) return
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.show()
-    mainWindow.focus()
+    showMainWindow()
   })
+}
+
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow()
+    return
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
+
+function toggleMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible()) {
+    showMainWindow()
+    return
+  }
+  mainWindow.hide()
+}
+
+function shouldCloseToTray() {
+  try {
+    return settingsStore?.load().closeToTray !== false
+  } catch (error) {
+    console.error(`The close-to-tray preference could not be loaded: ${error.message}`)
+    return true
+  }
+}
+
+function sendMainWindowEvent(channel) {
+  showMainWindow()
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  const send = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    mainWindow.webContents.send(channel)
+  }
+  if (mainWindow.webContents.isLoading()) mainWindow.webContents.once('did-finish-load', send)
+  else send()
+}
+
+function startFocusFromShortcut() {
+  if (focusStore?.active()) {
+    showFocusTimerWindow()
+    return
+  }
+  sendMainWindowEvent('focus:start-requested')
 }
 
 function waitForPendingDatabaseOperations() {
@@ -108,6 +157,15 @@ async function openStores() {
     () => {
       reconcileSyncType('focus-session')
       reconcileSyncType('task')
+      broadcastFocusState()
+      broadcastDataChanged(['focus-session', 'task'])
+    },
+    {
+      shouldNotify: () => settingsStore.load().focusNotificationsEnabled,
+      onNotificationClick: () => {
+        if (focusStore.active() || (focusTimerWindow && !focusTimerWindow.isDestroyed())) showFocusTimerWindow()
+        else showMainWindow()
+      },
     },
   )
   backupScheduler = new BackupScheduler(
@@ -116,6 +174,18 @@ async function openStores() {
     () => BrowserWindow.getAllWindows(),
     path.join(app.getPath('userData'), 'backups'),
   )
+  const recoveredSession = focusStore.interruptActive(new Date(), true)
+  if (recoveredSession) {
+    reconcileSyncType('focus-session')
+    reconcileSyncType('task')
+    console.warn(`Recovered a focus session after application exit (${recoveredSession.status}).`)
+    if (recoveredSession.status === 'interrupted') {
+      notifyFocus(
+        'Focus session interrupted',
+        `MyDesk stopped while you were focusing. ${Math.floor(recoveredSession.durationSeconds / 60)} minutes were recorded.`,
+      )
+    }
+  }
   reconcileLocalData()
 }
 
@@ -224,6 +294,153 @@ function startForegroundWindowHelper() {
   }
 }
 
+function pauseFocusSession(id) {
+  if (typeof id !== 'string' || !id || id.length > 120) throw new TypeError('A focus session id is required.')
+  const paused = focusStore.pause(id)
+  focusScheduler.refresh()
+  broadcastFocusState()
+  return focusSessionSnapshot(paused)
+}
+
+function resumeFocusSession(id) {
+  if (typeof id !== 'string' || !id || id.length > 120) throw new TypeError('A focus session id is required.')
+  const resumed = focusStore.resume(id)
+  focusScheduler.refresh()
+  broadcastFocusState()
+  return focusSessionSnapshot(resumed)
+}
+
+function finishFocusSession(id, cancel) {
+  if (typeof id !== 'string' || !id || id.length > 120 || typeof cancel !== 'boolean') {
+    throw new TypeError('A focus session id and end choice are required.')
+  }
+  const finished = focusStore.finish(id, new Date(), cancel)
+  reconcileSyncType('focus-session')
+  reconcileSyncType('task')
+  focusScheduler.refresh()
+  if (finished?.status === 'cancelled') {
+    notifyFocus('Focus session cancelled', 'The session was cancelled and not counted as completed work.')
+  } else if (finished?.status === 'completed') {
+    notifyFocus('Focus session complete', finished.taskTitle ? `You focused on ${finished.taskTitle}.` : 'Your focus session is complete.')
+  }
+  if (finished) broadcastFocusCompleted(finished)
+  broadcastFocusState()
+  broadcastDataChanged(['focus-session', 'task'])
+  return finished
+}
+
+function showFocusTimerWindow() {
+  if (!focusStore?.active()) {
+    if (focusTimerWindow && !focusTimerWindow.isDestroyed() && focusTimerReady) {
+      focusTimerWindow.show()
+      focusTimerWindow.focus()
+    }
+    return
+  }
+  if (!focusTimerWindow || focusTimerWindow.isDestroyed()) {
+    const { x, y, width, height } = screen.getPrimaryDisplay().workArea
+    focusTimerReady = false
+    focusTimerWindow = new BrowserWindow({
+      title: 'MyDesk Focus Timer',
+      width: 360,
+      height: 276,
+      x: Math.max(x, x + width - 380),
+      y: Math.max(y, y + height - 296),
+      frame: false,
+      resizable: false,
+      show: false,
+      alwaysOnTop: settingsStore.load().focusTimerAlwaysOnTop,
+      skipTaskbar: true,
+      backgroundColor: '#f7f7f4',
+      webPreferences: {
+        preload: path.join(__dirname, 'focus-timer-preload.cjs'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        webSecurity: true,
+        allowRunningInsecureContent: false,
+        webviewTag: false,
+        devTools: !app.isPackaged,
+      },
+    })
+    focusTimerWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    focusTimerWindow.webContents.on('will-navigate', (event, url) => {
+      if (!isTrustedRendererUrl(url, {
+        isPackaged: app.isPackaged,
+        devServerUrl: process.env.VITE_DEV_SERVER_URL,
+        appPath: app.getAppPath(),
+      })) event.preventDefault()
+    })
+    focusTimerWindow.webContents.on('will-redirect', (event, url) => {
+      if (!isTrustedRendererUrl(url, {
+        isPackaged: app.isPackaged,
+        devServerUrl: process.env.VITE_DEV_SERVER_URL,
+        appPath: app.getAppPath(),
+      })) event.preventDefault()
+    })
+    focusTimerWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+      console.error(`MyDesk Focus Timer failed to load (${errorCode}): ${errorDescription} (${validatedURL})`)
+    })
+    focusTimerWindow.once('ready-to-show', () => {
+      focusTimerReady = true
+      if (!focusTimerWindow || focusTimerWindow.isDestroyed()) return
+      if (focusStore?.active()) {
+        focusTimerWindow.show()
+        focusTimerWindow.focus()
+      }
+    })
+    focusTimerWindow.on('close', event => {
+      if (!app.isQuitting) {
+        event.preventDefault()
+        focusTimerWindow.hide()
+      }
+    })
+    focusTimerWindow.on('closed', () => {
+      focusTimerWindow = null
+      focusTimerReady = false
+    })
+
+    if (app.isPackaged) {
+      focusTimerWindow.loadFile(path.join(app.getAppPath(), 'dist', 'index.html'), {
+        query: { 'focus-timer': '1' },
+      }).catch(error => console.error(`MyDesk Focus Timer could not load: ${error.message}`))
+    } else {
+      const url = new URL(process.env.VITE_DEV_SERVER_URL)
+      url.searchParams.set('focus-timer', '1')
+      focusTimerWindow.loadURL(url.toString()).catch(error => {
+        console.error(`MyDesk Focus Timer could not load: ${error.message}`)
+      })
+    }
+    return
+  }
+  if (focusTimerReady) {
+    focusTimerWindow.show()
+    focusTimerWindow.focus()
+  }
+}
+
+function refreshTrayMenu() {
+  if (!tray) return
+  const active = Boolean(focusStore?.active())
+  const items = [
+    { label: 'Open MyDesk', click: showMainWindow },
+    { label: 'Quick Capture', click: openQuickCaptureWindow },
+    { label: 'Start Focus Session', enabled: !active, click: startFocusFromShortcut },
+  ]
+  if (active) items.push({ label: 'Show Focus Timer', click: showFocusTimerWindow })
+  items.push(
+    { type: 'separator' },
+    {
+      label: 'Quit MyDesk',
+      click: () => {
+        app.isQuitting = true
+        app.quit()
+      },
+    },
+  )
+  tray.setContextMenu(Menu.buildFromTemplate(items))
+}
+
 function startWellbeingTracking() {
   if (!trackingEnabled) return
   startForegroundWindowHelper()
@@ -308,32 +525,9 @@ async function createTray() {
     return
   }
   tray.setToolTip('MyDesk')
-  tray.setContextMenu(Menu.buildFromTemplate([
-    {
-      label: 'Open MyDesk',
-      click: () => {
-        if (!mainWindow || mainWindow.isDestroyed()) createWindow()
-        else {
-          mainWindow.show()
-          mainWindow.focus()
-        }
-      },
-    },
-    { type: 'separator' },
-    {
-      label: 'Quit MyDesk',
-      click: () => {
-        app.isQuitting = true
-        app.quit()
-      },
-    },
-  ]))
+  refreshTrayMenu()
   tray.on('double-click', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) createWindow()
-    else {
-      mainWindow.show()
-      mainWindow.focus()
-    }
+    showMainWindow()
   })
 }
 
@@ -456,7 +650,11 @@ async function withDatabaseMaintenance(operation) {
 
 function registerIpcHandler(channel, handler) {
   ipcMain.handle(channel, async (event, ...args) => {
-    const trustedWindow = channel.startsWith('quick-capture:') ? quickCaptureWindow : mainWindow
+    const trustedWindow = channel.startsWith('quick-capture:')
+      ? quickCaptureWindow
+      : channel.startsWith('focus-timer:')
+        ? focusTimerWindow
+        : mainWindow
     const trusted = isTrustedIpcSender(event, trustedWindow, {
       isPackaged: app.isPackaged,
       devServerUrl: process.env.VITE_DEV_SERVER_URL,
@@ -482,6 +680,70 @@ function registerIpcHandler(channel, handler) {
       }
     }
   })
+}
+
+function broadcastDataChanged(entityTypes) {
+  BrowserWindow.getAllWindows().forEach(window => {
+    if (!window.isDestroyed()) window.webContents.send('sync:updated', { entityTypes })
+  })
+}
+
+function focusSessionSnapshot(session = focusStore?.active()) {
+  if (!session) return null
+  return {
+    id: session.id,
+    mode: session.mode,
+    taskId: session.taskId,
+    taskTitle: session.taskTitle,
+    project: session.project,
+    category: session.category,
+    startedAt: session.startedAt,
+    plannedEndAt: session.plannedEndAt,
+    targetMinutes: session.targetMinutes,
+    status: session.status,
+    pausedAt: session.pausedAt,
+    pausedRemainingSeconds: session.pausedRemainingSeconds,
+    remainingSeconds: session.remainingSeconds,
+  }
+}
+
+function broadcastFocusState() {
+  const active = focusSessionSnapshot()
+  BrowserWindow.getAllWindows().forEach(window => {
+    if (!window.isDestroyed()) window.webContents.send('focus:updated', active)
+  })
+  refreshTrayMenu()
+}
+
+function broadcastFocusCompleted(session) {
+  BrowserWindow.getAllWindows().forEach(window => {
+    if (!window.isDestroyed()) window.webContents.send('focus:completed', session)
+  })
+}
+
+function notifyFocus(title, body) {
+  let enabled
+  try {
+    enabled = settingsStore?.load().focusNotificationsEnabled
+  } catch (error) {
+    console.error(`Focus notification preferences could not be loaded: ${error.message}`)
+    return
+  }
+  if (!enabled) return
+  if (!Notification.isSupported()) {
+    console.error(`Desktop notifications are unavailable; ${title.toLowerCase()} was not shown.`)
+    return
+  }
+  try {
+    const notification = new Notification({ title, body })
+    notification.on('click', () => {
+      if (focusStore?.active() || (focusTimerWindow && !focusTimerWindow.isDestroyed())) showFocusTimerWindow()
+      else showMainWindow()
+    })
+    notification.show()
+  } catch (error) {
+    console.error(`Could not show the focus notification "${title}": ${error.message}`)
+  }
 }
 
 const attachmentTypes = {
@@ -916,7 +1178,24 @@ registerIpcHandler('settings:load', () => settingsStore.load())
 registerIpcHandler('settings:save', async (_event, key, value) => {
   const previousTone = key === 'alarm-tone' ? settingsStore.load().alarmTone : null
   const saved = settingsStore.save(key, value)
-  if (key === 'theme') updateTitleBarTheme(value)
+  if (key === 'global-shortcuts') {
+    const status = shortcutManager.apply(saved)
+    BrowserWindow.getAllWindows().forEach(window => {
+      if (!window.isDestroyed()) window.webContents.send('app:shortcut-status', status)
+    })
+  }
+  if (key === 'theme') {
+    updateTitleBarTheme(value)
+    if (focusTimerWindow && !focusTimerWindow.isDestroyed()) {
+      focusTimerWindow.webContents.send('focus-timer:theme-updated', value)
+    }
+  }
+  if (key === 'focus-timer-always-on-top' && focusTimerWindow && !focusTimerWindow.isDestroyed()) {
+    focusTimerWindow.setAlwaysOnTop(value)
+  }
+  if (key === 'close-to-tray' && app.getLoginItemSettings().openAtLogin) {
+    app.setLoginItemSettings({ openAtLogin: true, args: value ? ['--hidden'] : [] })
+  }
   if (key === 'tracking-enabled') {
     trackingEnabled = value
     if (value) {
@@ -941,9 +1220,10 @@ registerIpcHandler('settings:save', async (_event, key, value) => {
 registerIpcHandler('app:login-item-settings', () => ({
   openAtLogin: app.getLoginItemSettings().openAtLogin,
 }))
+registerIpcHandler('app:shortcut-status', () => shortcutManager?.getStatus() || {})
 registerIpcHandler('app:set-login-item-settings', (_event, openAtLogin) => {
   if (typeof openAtLogin !== 'boolean') throw new TypeError('Login startup must be enabled or disabled.')
-  app.setLoginItemSettings({ openAtLogin, args: ['--hidden'] })
+  app.setLoginItemSettings({ openAtLogin, args: openAtLogin && shouldCloseToTray() ? ['--hidden'] : [] })
   return { openAtLogin: app.getLoginItemSettings().openAtLogin }
 })
 registerIpcHandler('wellbeing:summary', (_event, dateKey) => {
@@ -970,21 +1250,31 @@ registerIpcHandler('wellbeing:set-app-category', (_event, processName, category)
     if (!window.isDestroyed()) window.webContents.send('wellbeing:updated', { dateKey: todayKey })
   })
   registerIpcHandler('quick-capture:submit', async (_event, rawText) => {
-    if (typeof rawText !== 'string' || rawText.length > 500) {
+    if (!rawText || typeof rawText !== 'object' || Array.isArray(rawText)
+      || !isQuickCaptureRequestId(rawText.requestId)
+      || Object.keys(rawText).some(key => !['requestId', 'text'].includes(key))) {
+      throw new TypeError('Quick capture requires a valid request id and text.')
+    }
+    if (typeof rawText.text !== 'string') throw new TypeError('Quick capture text must be a string.')
+    if (rawText.text.length > 500) {
       throw new TypeError('Quick capture must be no more than 500 characters.')
     }
-    const text = rawText.trim()
+    const text = rawText.text.trim()
     if (!text) return { ok: false, message: 'Enter a task, note, or focus command.' }
     const now = new Date()
     const timestamp = now.toISOString()
+    const requestId = rawText.requestId
     const noteCommand = text.match(/^\/note(?:\s+([\s\S]+))?$/i)
     const focusCommand = text.match(/^\/focus(?:\s+([\s\S]*))?$/i)
 
     if (noteCommand) {
       const body = (noteCommand[1] || '').trim()
       if (!body) return { ok: false, message: 'Add text after /note.' }
+      if (noteStore.list().some(note => note.id === requestId)) {
+        return { ok: true, message: 'This capture was already saved.' }
+      }
       noteStore.save({
-        id: randomUUID(),
+        id: requestId,
         title: 'Quick note',
         body: `${now.toLocaleString()}\n\n${body}`,
         category: 'Quick capture',
@@ -993,7 +1283,21 @@ registerIpcHandler('wellbeing:set-app-category', (_event, processName, category)
         dailyDate: dateStamp(now),
       })
       reconcileSyncType('note')
+      broadcastDataChanged(['note'])
       return { ok: true, message: 'Quick note saved.' }
+    }
+
+    if (/^\/reminder(?:\s|$)/i.test(text)) {
+      const { ok, reminder, message } = createQuickReminder(text, requestId, now)
+      if (!ok) return { ok: false, message }
+      if (reminderStore.list().some(item => item.id === reminder.id)) {
+        return { ok: true, message: 'This capture was already saved.' }
+      }
+      reminderStore.save([...reminderStore.list(), reminder])
+      reconcileSyncType('reminder')
+      reminderScheduler.refresh()
+      broadcastDataChanged(['reminder'])
+      return { ok: true, message }
     }
 
     if (focusCommand) {
@@ -1008,11 +1312,14 @@ registerIpcHandler('wellbeing:set-app-category', (_event, processName, category)
         return { ok: false, message: 'Focus duration must be between 1 and 240 minutes.' }
       }
       const taskTitle = firstSpace < 0 ? '' : focusArguments.slice(firstSpace + 1).trim()
+      if (focusStore.exportAll().some(session => session.id === requestId)) {
+        return { ok: true, message: 'This focus capture was already started.' }
+      }
       const task = taskTitle
         ? taskStore.list().find(item => item.title.toLowerCase() === taskTitle.toLowerCase())
         : null
       const started = focusStore.start({
-        id: randomUUID(),
+        id: requestId,
         mode: 'focus',
         targetMinutes,
         taskId: task?.id || '',
@@ -1022,18 +1329,22 @@ registerIpcHandler('wellbeing:set-app-category', (_event, processName, category)
       }, now)
       reconcileSyncType('focus-session')
       focusScheduler.refresh()
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('sync:updated', { entityTypes: ['focus-session'] })
-      }
+      showFocusTimerWindow()
+      notifyFocus('Focus session started', `Your ${targetMinutes}-minute session is underway.`)
+      broadcastFocusState()
+      broadcastDataChanged(['focus-session'])
       return { ok: true, message: `Started ${targetMinutes} minutes of focus.` }
     }
 
     if (text.startsWith('/')) {
-      return { ok: false, message: 'Use /focus <minutes> [task name], /note <text>, or enter a task title.' }
+      return { ok: false, message: 'Use /focus <minutes> [task name], /note <text>, /reminder <time> [title], or enter a task title.' }
     }
     if (text.length > 240) return { ok: false, message: 'Task titles must be no more than 240 characters.' }
+    if (taskStore.list().some(task => task.id === requestId)) {
+      return { ok: true, message: 'This capture was already saved.' }
+    }
     const task = {
-      id: randomUUID(),
+      id: requestId,
       title: text,
       done: false,
       status: 'pending',
@@ -1063,11 +1374,10 @@ registerIpcHandler('wellbeing:set-app-category', (_event, processName, category)
     reconcileSyncType('task')
     reconcileSyncType('reminder')
     reminderScheduler.refresh()
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('sync:updated', { entityTypes: ['task'] })
-    }
+    broadcastDataChanged(['task'])
     return { ok: true, message: 'Task added for today.' }
   })
+  registerIpcHandler('quick-capture:shortcut', () => settingsStore.load().globalShortcuts.quickCapture)
   registerIpcHandler('quick-capture:hide', () => {
     hideQuickCaptureWindow()
     return true
@@ -1081,7 +1391,7 @@ registerAlarmToneIpc({
   getSettingsStore: () => settingsStore,
   getAlarmToneService: () => alarmToneService,
 })
-registerIpcHandler('focus:active', () => focusStore.active())
+registerIpcHandler('focus:active', () => focusSessionSnapshot())
 registerIpcHandler('focus:scheduled', () => focusStore.scheduled())
 registerIpcHandler('focus:save-scheduled', (_event, block) => {
   const saved = focusStore.saveScheduled(block)
@@ -1097,14 +1407,38 @@ registerIpcHandler('focus:start', (_event, session) => {
   const started = focusStore.start(session)
   reconcileSyncType('focus-session')
   focusScheduler.refresh()
+  showFocusTimerWindow()
+  notifyFocus(
+    started.mode === 'break' ? 'Break started' : 'Focus session started',
+    started.taskTitle || `Your ${started.targetMinutes}-minute session is underway.`,
+  )
+  broadcastFocusState()
   return started
 })
 registerIpcHandler('focus:finish', (_event, id, discard) => {
-  const finished = focusStore.finish(id, new Date(), Boolean(discard))
-  reconcileSyncType('focus-session')
-  reconcileSyncType('task')
-  focusScheduler.refresh()
-  return finished
+  return finishFocusSession(id, discard)
+})
+registerIpcHandler('focus:pause', (_event, id) => {
+  return pauseFocusSession(id)
+})
+registerIpcHandler('focus:resume', (_event, id) => {
+  return resumeFocusSession(id)
+})
+registerIpcHandler('focus:show-timer', () => {
+  if (!focusStore.active()) return false
+  showFocusTimerWindow()
+  return true
+})
+registerIpcHandler('focus-timer:state', () => ({
+  session: focusSessionSnapshot(),
+  theme: settingsStore.load().theme,
+}))
+registerIpcHandler('focus-timer:pause', (_event, id) => pauseFocusSession(id))
+registerIpcHandler('focus-timer:resume', (_event, id) => resumeFocusSession(id))
+registerIpcHandler('focus-timer:finish', (_event, id, cancel) => finishFocusSession(id, cancel))
+registerIpcHandler('focus-timer:hide', () => {
+  if (focusTimerWindow && !focusTimerWindow.isDestroyed()) focusTimerWindow.hide()
+  return true
 })
 registerIpcHandler('focus:record-manual', (_event, session) => {
   const saved = focusStore.recordManual(session)
@@ -1350,6 +1684,20 @@ function showQuickCaptureWindow() {
   }
   quickCaptureWindow.show()
   quickCaptureWindow.focus()
+  quickCaptureWindow.webContents.send('quick-capture:focus')
+}
+
+function openQuickCaptureWindow() {
+  if (!quickCaptureWindow || quickCaptureWindow.isDestroyed()) {
+    showQuickCaptureWindow()
+    return
+  }
+  clearTimeout(quickCaptureHideTimer)
+  clearTimeout(quickCaptureBlurTimer)
+  quickCaptureWindow.setOpacity(1)
+  quickCaptureWindow.show()
+  quickCaptureWindow.focus()
+  quickCaptureWindow.webContents.send('quick-capture:focus')
 }
 
 function createWindow() {
@@ -1407,10 +1755,14 @@ function createWindow() {
     console.error(`MyDesk renderer failed to load (${errorCode}): ${errorDescription} (${validatedURL})`)
   })
   mainWindow.on('close', event => {
-    if (!app.isQuitting && tray) {
+    if (app.isQuitting) return
+    if (tray && shouldCloseToTray()) {
       event.preventDefault()
       mainWindow.hide()
+      return
     }
+    app.isQuitting = true
+    app.quit()
   })
   mainWindow.on('closed', () => {
     mainWindow = null
@@ -1433,29 +1785,14 @@ app.whenReady().then(async () => {
   await createTray()
   startWellbeingTracking()
   createWindow()
-
-  if (!globalShortcut.register('CommandOrControl+Shift+N', () => {
-    let window = mainWindow
-    if (!window) {
-      createWindow()
-      window = mainWindow
-      if (window) window.webContents.once('did-finish-load', () => window.webContents.send('notes:quick-capture'))
-      return
-    }
-    window.show()
-    window.focus()
-    if (window.webContents.isLoading()) {
-      window.webContents.once('did-finish-load', () => window.webContents.send('notes:quick-capture'))
-    } else {
-      window.webContents.send('notes:quick-capture')
-    }
-  })) {
-    console.error('The Ctrl+Shift+N quick-capture shortcut could not be registered.')
-  }
-  if (!globalShortcut.register('Alt+Space', () => {
-    showQuickCaptureWindow()
-  })) {
-    console.error('The Alt+Space quick-capture shortcut could not be registered.')
+  shortcutManager = new ShortcutManager(globalShortcut, {
+    quickCapture: showQuickCaptureWindow,
+    startFocus: startFocusFromShortcut,
+    toggleMainWindow,
+  })
+  const shortcutStatus = shortcutManager.apply(settingsStore.load().globalShortcuts)
+  if (Object.values(shortcutStatus).some(status => !status.registered)) {
+    console.warn('One or more MyDesk keyboard shortcuts could not be registered:', shortcutStatus)
   }
 
   app.on('activate', () => {
@@ -1469,8 +1806,19 @@ app.whenReady().then(async () => {
   })
 
   app.on('before-quit', () => {
+    if (shutdownHandled) return
+    shutdownHandled = true
     app.isQuitting = true
-    globalShortcut.unregisterAll()
+    try {
+      const interrupted = focusStore?.interruptActive(new Date())
+      if (interrupted) {
+        reconcileSyncType('focus-session')
+        reconcileSyncType('task')
+      }
+    } catch (error) {
+      console.error(`The active focus session could not be finalized before quitting: ${error.message}`)
+    }
+    shortcutManager?.unregisterAll()
     closeStores()
   })
 })

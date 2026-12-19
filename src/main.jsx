@@ -3,15 +3,23 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
 import QuickCapture from './QuickCapture.jsx'
+import FocusTimer from './FocusTimer.jsx'
 import { initializePlatform } from './platform/initialize.js'
 import { createSyncEngine } from './platform/sync-setup.js'
 
 const root = createRoot(document.getElementById('root'))
+const parameters = new URLSearchParams(window.location.search)
 
-if (new URLSearchParams(window.location.search).has('quick-capture')) {
+if (parameters.has('quick-capture')) {
   root.render(
     <StrictMode>
       <QuickCapture />
+    </StrictMode>,
+  )
+} else if (parameters.has('focus-timer')) {
+  root.render(
+    <StrictMode>
+      <FocusTimer />
     </StrictMode>,
   )
 } else initializePlatform().then(async () => {
