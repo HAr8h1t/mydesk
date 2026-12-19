@@ -65,6 +65,9 @@ export default function GlobalSearchPalette({
   localData,
   onExecuteResult,
   onClose,
+  embedded = false,
+  shortcutLabel = '',
+  focusSignal = 0,
 }) {
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
@@ -84,7 +87,8 @@ export default function GlobalSearchPalette({
 
   useEffect(() => {
     inputRef.current?.focus()
-  }, [])
+    inputRef.current?.select()
+  }, [focusSignal])
 
   useEffect(() => {
     let active = true
@@ -124,7 +128,7 @@ export default function GlobalSearchPalette({
       active = false
       window.clearTimeout(timer)
     }
-  }, [query, localData])
+  }, [query, localData, focusSignal])
 
   const parsedIntent = useMemo(() => parseIntent(query), [query])
   const matchedCommands = useMemo(() => {
@@ -282,29 +286,29 @@ export default function GlobalSearchPalette({
 
   const categoryErrors = Object.entries(searchResult.categoryErrors || {})
 
-  return (
-    <div
-      className="command-palette-backdrop"
-      role="presentation"
-      onMouseDown={event => {
-        if (event.target === event.currentTarget) onClose()
-      }}
+  const dialog = (
+    <section
+      className={`command-palette ${embedded ? 'command-palette-embedded' : ''}`}
+      role="dialog"
+      aria-modal={embedded ? undefined : 'true'}
+      aria-labelledby="global-search-title"
+      onKeyDown={handleKeyDown}
     >
-      <section
-        className="command-palette"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="global-search-title"
-        onKeyDown={handleKeyDown}
-      >
-        <div className="flex items-center justify-between px-5 pt-4 pb-2.5">
-          <h2 id="global-search-title" className="m-0 text-xs font-semibold tracking-wider uppercase opacity-70">
-            Global Search &amp; Commands
-          </h2>
+      <div className="flex items-center justify-between px-5 pt-4 pb-2.5">
+        <h2 id="global-search-title" className="m-0 text-xs font-semibold tracking-wider uppercase opacity-70">
+          Global Search &amp; Commands
+        </h2>
+        <div className="flex items-center gap-2">
           {searchResult.dateQuery && (
             <span className="text-[11px] opacity-70">Date filter: {searchResult.dateQuery}</span>
           )}
+          {shortcutLabel && (
+            <kbd className="text-[10px] px-1.5 py-0.5 rounded border border-[var(--studio-border)] opacity-75">
+              {shortcutLabel}
+            </kbd>
+          )}
         </div>
+      </div>
 
         <label className="mx-3.5 mb-2 flex items-center gap-2.5 px-3 rounded-xl border border-[var(--studio-border)] bg-[var(--studio-soft)]">
           <Icon name="search" size={17} />
@@ -414,8 +418,21 @@ export default function GlobalSearchPalette({
           <button type="button" onClick={onClose} className="hover:opacity-100">
             <kbd>Esc</kbd>
           </button>
-        </footer>
-      </section>
+      </footer>
+    </section>
+  )
+
+  if (embedded) return dialog
+
+  return (
+    <div
+      className="command-palette-backdrop"
+      role="presentation"
+      onMouseDown={event => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      {dialog}
     </div>
   )
 }

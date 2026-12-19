@@ -9114,3 +9114,56 @@ body:has(.focus-timer-page) { width:100%; height:100%; min-width:0; min-height:0
   background: linear-gradient(135deg, #e2ebe5, #f0e6da);
 }
 
+/* =====================================================================
+   GLOBAL SEARCH MINI WINDOW (Ctrl+Alt+K)
+   Transparent floating window matching Quick Capture across all themes.
+   ===================================================================== */
+html:has(.global-search-window-page),
+body:has(.global-search-window-page),
+#root:has(.global-search-window-page) {
+  background: transparent !important;
+  overflow: hidden;
+}
+
+.app-shell.global-search-window-page {
+  display: flex;
+  width: 100vw;
+  height: 100vh;
+  min-height: 0;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 12px;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: transparent !important;
+}
+
+.command-palette-embedded {
+  display: flex;
+  width: 100%;
+  max-height: calc(100vh - 24px);
+  flex-direction: column;
+  animation: quick-capture-enter 140ms ease-out;
+  box-shadow: 0 18px 50px rgba(15, 22, 20, 0.28);
+}
+
+.command-palette-embedded .command-palette-results {
+  flex: 1 1 auto;
+  min-height: 160px;
+  max-height: calc(100vh - 180px);
+  overflow-y: auto;
+}
+
+.app-shell.global-search-window-page[data-theme="dark"] .command-palette-embedded {
+  border-color: #384441;
+  background: #1d2424;
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.48);
+}
+
+.app-shell.global-search-window-page[data-theme="calm"] .command-palette-embedded {
+  border-color: #d9e1da;
+  background: #fcfcfa;
+  box-shadow: 0 18px 48px rgba(48, 66, 57, 0.16);
+}
+
+

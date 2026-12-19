@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
 import QuickCapture from './QuickCapture.jsx'
+import GlobalSearchWindow from './GlobalSearchWindow.jsx'
 import FocusTimer from './FocusTimer.jsx'
 import { initializePlatform } from './platform/initialize.js'
 import { createSyncEngine } from './platform/sync-setup.js'
@@ -14,6 +15,12 @@ if (parameters.has('quick-capture')) {
   root.render(
     <StrictMode>
       <QuickCapture />
+    </StrictMode>,
+  )
+} else if (parameters.has('global-search')) {
+  root.render(
+    <StrictMode>
+      <GlobalSearchWindow />
     </StrictMode>,
   )
 } else if (parameters.has('focus-timer')) {

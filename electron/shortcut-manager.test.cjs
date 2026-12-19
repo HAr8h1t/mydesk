@@ -23,6 +23,13 @@ function createGlobalShortcut(blocked = []) {
 
 test('validates distinct shortcuts with supported modifier/key combinations', () => {
   assert.deepEqual(validateShortcutPreferences(defaultShortcuts), defaultShortcuts)
+  assert.equal(defaultShortcuts.globalSearch, 'Control+Alt+K')
+  const legacy = {
+    quickCapture: defaultShortcuts.quickCapture,
+    startFocus: defaultShortcuts.startFocus,
+    toggleMainWindow: defaultShortcuts.toggleMainWindow,
+  }
+  assert.deepEqual(validateShortcutPreferences(legacy), defaultShortcuts)
   assert.throws(() => validateShortcutPreferences({
     ...defaultShortcuts,
     startFocus: defaultShortcuts.quickCapture,
@@ -42,6 +49,7 @@ test('reports conflicts without taking or unregistering another application shor
   const nativeShortcuts = createGlobalShortcut([blocked])
   const manager = new ShortcutManager(nativeShortcuts, {
     quickCapture() {},
+    globalSearch() {},
     startFocus() {},
     toggleMainWindow() {},
   })
@@ -49,6 +57,7 @@ test('reports conflicts without taking or unregistering another application shor
   const status = manager.apply(defaultShortcuts)
   assert.equal(status.quickCapture.registered, false)
   assert.match(status.quickCapture.message, /already in use/)
+  assert.equal(status.globalSearch.registered, true)
   assert.equal(status.startFocus.registered, true)
   assert.equal(nativeShortcuts.registrations.has(blocked), false)
 })
@@ -57,6 +66,7 @@ test('keeps the previous shortcut registered when a replacement is occupied', ()
   const nativeShortcuts = createGlobalShortcut(['Control+Alt+Q'])
   const manager = new ShortcutManager(nativeShortcuts, {
     quickCapture() {},
+    globalSearch() {},
     startFocus() {},
     toggleMainWindow() {},
   })
@@ -75,6 +85,7 @@ test('unregisters only shortcuts owned by MyDesk', () => {
   const nativeShortcuts = createGlobalShortcut(['Control+Alt+Q'])
   const manager = new ShortcutManager(nativeShortcuts, {
     quickCapture() {},
+    globalSearch() {},
     startFocus() {},
     toggleMainWindow() {},
   })

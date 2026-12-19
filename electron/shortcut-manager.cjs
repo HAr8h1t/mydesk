@@ -1,6 +1,7 @@
-const shortcutActions = ['quickCapture', 'startFocus', 'toggleMainWindow']
+const shortcutActions = ['quickCapture', 'globalSearch', 'startFocus', 'toggleMainWindow']
 const defaultShortcuts = Object.freeze({
   quickCapture: 'Control+Alt+Space',
+  globalSearch: 'Control+Alt+K',
   startFocus: 'Control+Alt+F',
   toggleMainWindow: 'Control+Alt+M',
 })
@@ -8,15 +9,20 @@ const modifiers = new Set(['Control', 'Alt', 'Shift', 'Super'])
 const supportedKeys = /^(?:[A-Z0-9]|Space|F(?:[1-9]|1[0-2])|Tab|Escape|Enter|Return|Backspace|Delete|Insert|Home|End|PageUp|PageDown|Up|Down|Left|Right|Plus|Minus|Comma|Period|PrintScreen|ScrollLock|Pause)$/
 
 function validateShortcutPreferences(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)
-    || Object.keys(value).length !== shortcutActions.length
-    || shortcutActions.some(action => typeof value[action] !== 'string')) {
-    throw new TypeError('Configure all three MyDesk keyboard shortcuts.')
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new TypeError('Configure all MyDesk keyboard shortcuts.')
+  }
+  const normalized = value.globalSearch === undefined && Object.keys(value).length === shortcutActions.length - 1
+    ? { ...value, globalSearch: defaultShortcuts.globalSearch }
+    : value
+  if (Object.keys(normalized).length !== shortcutActions.length
+    || shortcutActions.some(action => typeof normalized[action] !== 'string')) {
+    throw new TypeError('Configure all MyDesk keyboard shortcuts.')
   }
   const result = {}
   const accelerators = new Set()
   for (const action of shortcutActions) {
-    const accelerator = value[action]
+    const accelerator = normalized[action]
     const parts = accelerator.split('+')
     const key = parts.pop()
     if (!supportedKeys.test(key) || !parts.length || parts.some(part => !modifiers.has(part))

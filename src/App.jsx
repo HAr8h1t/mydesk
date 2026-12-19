@@ -39,11 +39,13 @@ const taskStatuses = ['pending', 'postponed', 'completed']
 const reminderRepeats = ['none', 'daily', 'weekly', 'monthly']
 const defaultGlobalShortcuts = {
   quickCapture: 'Control+Alt+Space',
+  globalSearch: 'Control+Alt+K',
   startFocus: 'Control+Alt+F',
   toggleMainWindow: 'Control+Alt+M',
 }
 const shortcutLabels = {
   quickCapture: 'Quick Capture',
+  globalSearch: 'Global Search',
   startFocus: 'Start Focus Session',
   toggleMainWindow: 'Show / Hide MyDesk',
 }
@@ -754,6 +756,18 @@ function App() {
     }
   }, [])
 
+  const globalSearchExecutorRef = useRef(null)
+  useEffect(() => {
+    const api = window.mydesk?.globalSearch
+    if (!api?.onExecuteRequested) return undefined
+    const unsubscribe = api.onExecuteRequested(payload => {
+      globalSearchExecutorRef.current?.(payload)
+    })
+    return () => {
+      unsubscribe?.()
+    }
+  }, [])
+
   useEffect(() => {
     let timer
     const scheduleMidnightRefresh = () => {
@@ -1454,6 +1468,96 @@ function App() {
     return note.id
   }
 
+  const searchCommands = createCommandRegistry({
+    navigate: view => setActiveView(view),
+    openTasksView: (filter, query) => {
+      setTaskFilter(filter || 'All')
+      setTaskSearch(query || '')
+      setActiveView('Tasks')
+    },
+    openGoals: () => {
+      setTaskFilter('All')
+      setTaskSearch('')
+      setActiveView('Dashboard')
+    },
+    openTimeline: date => {
+      setTimelineInitialDate(date || dateKey(new Date()))
+      setActiveView('Timeline')
+    },
+    showTodayTasks: () => {
+      setActiveView('Dashboard')
+    },
+    openCreateTask: params => {
+      setPendingTaskDraft({
+        title: params?.title || '',
+        dueDate: params?.dueDate || '',
+      })
+      setActiveView('Tasks')
+    },
+    createNote: text => createNote(text || ''),
+    openCreateReminder: params => {
+      const targetDate = params?.date || dateKey(new Date())
+      const targetTime = params?.time || '09:00'
+      setPendingReminderDraft({
+        title: params?.title || '',
+        scheduledAt: `${targetDate}T${targetTime}`,
+      })
+      setActiveView('Reminders')
+    },
+    openCreateEvent: params => {
+      const startTime = params?.startTime || '09:00'
+      const endTime = minutesToTime(Math.min(23 * 60 + 59, timeToMinutes(startTime) + 60))
+      setPendingEventDraft({
+        title: params?.title || '',
+        date: params?.date || dateKey(new Date()),
+        startTime,
+        endTime,
+      })
+      setActiveView('Calendar')
+    },
+    startFocus: minutes => {
+      setActiveView('Focus')
+      void startFocus({
+        id: createId(),
+        mode: 'focus',
+        targetMinutes: Number(minutes) || 25,
+        taskId: '',
+        taskTitle: '',
+        category: 'Deep Work',
+      })
+    },
+  })
+
+  function executeSearchResult(action) {
+    if (!action) return
+    if (action.type === 'open-task') {
+      setTaskFilter('All')
+      setTaskSearch(action.query || '')
+      setActiveView('Tasks')
+    } else if (action.type === 'open-note' && action.id) {
+      setSelectedNoteId(action.id)
+      setActiveView('Notes')
+    } else if (action.type === 'open-timeline') {
+      setTimelineInitialDate(action.date || dateKey(new Date()))
+      setActiveView('Timeline')
+    } else if (action.type === 'navigate' && action.view) {
+      setActiveView(action.view)
+    }
+  }
+
+  useEffect(() => {
+    globalSearchExecutorRef.current = payload => {
+      if (!payload || typeof payload !== 'object') return
+      setCommandPaletteOpen(false)
+      if (payload.kind === 'command') {
+        const command = searchCommands.find(item => item.id === payload.commandId)
+        command?.execute(payload.params || {})
+      } else if (payload.kind === 'result') {
+        executeSearchResult(payload.action)
+      }
+    }
+  })
+
   function updateNote(field, value, noteId = selectedNoteId) {
     markNotesPendingSave()
     setNotes(current => current.map(note => (
@@ -2039,82 +2143,9 @@ function App() {
       {commandPaletteOpen && (
         <GlobalSearchPalette
           Icon={Icon}
-          commands={createCommandRegistry({
-            navigate: view => setActiveView(view),
-            openTasksView: (filter, query) => {
-              setTaskFilter(filter || 'All')
-              setTaskSearch(query || '')
-              setActiveView('Tasks')
-            },
-            openGoals: () => {
-              setTaskFilter('All')
-              setTaskSearch('')
-              setActiveView('Dashboard')
-            },
-            openTimeline: date => {
-              setTimelineInitialDate(date || dateKey(new Date()))
-              setActiveView('Timeline')
-            },
-            showTodayTasks: () => {
-              setActiveView('Dashboard')
-            },
-            openCreateTask: params => {
-              setPendingTaskDraft({
-                title: params?.title || '',
-                dueDate: params?.dueDate || '',
-              })
-              setActiveView('Tasks')
-            },
-            createNote: text => createNote(text || ''),
-            openCreateReminder: params => {
-              const targetDate = params?.date || dateKey(new Date())
-              const targetTime = params?.time || '09:00'
-              setPendingReminderDraft({
-                title: params?.title || '',
-                scheduledAt: `${targetDate}T${targetTime}`,
-              })
-              setActiveView('Reminders')
-            },
-            openCreateEvent: params => {
-              const startTime = params?.startTime || '09:00'
-              const endTime = minutesToTime(Math.min(23 * 60 + 59, timeToMinutes(startTime) + 60))
-              setPendingEventDraft({
-                title: params?.title || '',
-                date: params?.date || dateKey(new Date()),
-                startTime,
-                endTime,
-              })
-              setActiveView('Calendar')
-            },
-            startFocus: minutes => {
-              setActiveView('Focus')
-              startFocus({
-                id: createId(),
-                mode: 'focus',
-                targetMinutes: Number(minutes) || 25,
-                taskId: '',
-                taskTitle: '',
-                category: 'Deep Work',
-              })
-            },
-          })}
+          commands={searchCommands}
           localData={{ tasks, notes, reminders, alarms, events, alarmHistory }}
-          onExecuteResult={action => {
-            if (!action) return
-            if (action.type === 'open-task') {
-              setTaskFilter('All')
-              setTaskSearch(action.query || '')
-              setActiveView('Tasks')
-            } else if (action.type === 'open-note' && action.id) {
-              setSelectedNoteId(action.id)
-              setActiveView('Notes')
-            } else if (action.type === 'open-timeline') {
-              setTimelineInitialDate(action.date || dateKey(new Date()))
-              setActiveView('Timeline')
-            } else if (action.type === 'navigate' && action.view) {
-              setActiveView(action.view)
-            }
-          }}
+          onExecuteResult={executeSearchResult}
           onClose={() => setCommandPaletteOpen(false)}
         />
       )}

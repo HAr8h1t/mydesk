@@ -6,6 +6,10 @@ let quickCaptureFocusCallback
 let quickCaptureFocusPending = false
 let focusShortcutCallback
 let pendingFocusShortcut
+let globalSearchFocusCallback
+let globalSearchFocusPending = false
+let globalSearchExecuteCallback
+const pendingGlobalSearchExecutes = []
 ipcRenderer.on('notes:quick-capture', () => {
   if (quickCaptureCallback) quickCaptureCallback()
   else quickCapturePending = true
@@ -13,6 +17,14 @@ ipcRenderer.on('notes:quick-capture', () => {
 ipcRenderer.on('quick-capture:focus', () => {
   if (quickCaptureFocusCallback) quickCaptureFocusCallback()
   else quickCaptureFocusPending = true
+})
+ipcRenderer.on('global-search:focus', () => {
+  if (globalSearchFocusCallback) globalSearchFocusCallback()
+  else globalSearchFocusPending = true
+})
+ipcRenderer.on('global-search:execute', (_event, payload) => {
+  if (globalSearchExecuteCallback) globalSearchExecuteCallback(payload)
+  else pendingGlobalSearchExecutes.push(payload)
 })
 ipcRenderer.on('focus:start-requested', () => {
   if (focusShortcutCallback) focusShortcutCallback()
@@ -177,6 +189,36 @@ contextBridge.exposeInMainWorld('mydesk', {
   },
   search: {
     query: (query, options) => ipcRenderer.invoke('search:query', query, options),
+  },
+  globalSearch: {
+    hide: () => ipcRenderer.invoke('global-search:hide'),
+    shortcut: () => ipcRenderer.invoke('global-search:shortcut'),
+    theme: () => ipcRenderer.invoke('global-search:theme'),
+    execute: payload => ipcRenderer.invoke('global-search:execute', payload),
+    onFocusRequested: callback => {
+      globalSearchFocusCallback = callback
+      if (globalSearchFocusPending) {
+        globalSearchFocusPending = false
+        callback()
+      }
+      return () => {
+        if (globalSearchFocusCallback === callback) globalSearchFocusCallback = undefined
+      }
+    },
+    onThemeUpdated: callback => {
+      const listener = (_event, theme) => callback(theme)
+      ipcRenderer.on('global-search:theme-updated', listener)
+      return () => ipcRenderer.removeListener('global-search:theme-updated', listener)
+    },
+    onExecuteRequested: callback => {
+      globalSearchExecuteCallback = callback
+      while (pendingGlobalSearchExecutes.length) {
+        callback(pendingGlobalSearchExecutes.shift())
+      }
+      return () => {
+        if (globalSearchExecuteCallback === callback) globalSearchExecuteCallback = undefined
+      }
+    },
   },
   sync: {
     state: () => ipcRenderer.invoke('sync:state'),

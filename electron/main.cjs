@@ -42,6 +42,7 @@ let backupScheduler
 let shortcutManager
 let mainWindow
 let quickCaptureWindow
+let globalSearchWindow
 let focusTimerWindow
 let focusTimerReady = false
 let tray
@@ -52,6 +53,8 @@ let foregroundWindow
 let wellbeingInterval
 let quickCaptureHideTimer
 let quickCaptureBlurTimer
+let globalSearchHideTimer
+let globalSearchBlurTimer
 let focusShieldEnabled = false
 let lastTrackedProcess
 let focusShieldCandidate
@@ -205,6 +208,8 @@ function closeStores() {
   wellbeingInterval = undefined
   clearTimeout(quickCaptureHideTimer)
   clearTimeout(quickCaptureBlurTimer)
+  clearTimeout(globalSearchHideTimer)
+  clearTimeout(globalSearchBlurTimer)
   foregroundProcess?.kill()
   foregroundProcess = undefined
   tray?.destroy()
@@ -430,6 +435,7 @@ function refreshTrayMenu() {
   const items = [
     { label: 'Open MyDesk', click: showMainWindow },
     { label: 'Quick Capture', click: openQuickCaptureWindow },
+    { label: 'Global Search', click: openGlobalSearchWindow },
     { label: 'Start Focus Session', enabled: !active, click: startFocusFromShortcut },
   ]
   if (active) items.push({ label: 'Show Focus Timer', click: showFocusTimerWindow })
@@ -655,16 +661,24 @@ async function withDatabaseMaintenance(operation) {
 
 function registerIpcHandler(channel, handler) {
   ipcMain.handle(channel, async (event, ...args) => {
-    const trustedWindow = channel.startsWith('quick-capture:')
-      ? quickCaptureWindow
-      : channel.startsWith('focus-timer:')
-        ? focusTimerWindow
-        : mainWindow
-    const trusted = isTrustedIpcSender(event, trustedWindow, {
+    const securityOptions = {
       isPackaged: app.isPackaged,
       devServerUrl: process.env.VITE_DEV_SERVER_URL,
       appPath: app.getAppPath(),
-    })
+    }
+    const trusted = channel === 'search:query'
+      ? [mainWindow, globalSearchWindow].some(window => isTrustedIpcSender(event, window, securityOptions))
+      : isTrustedIpcSender(
+          event,
+          channel.startsWith('quick-capture:')
+            ? quickCaptureWindow
+            : channel.startsWith('global-search:')
+              ? globalSearchWindow
+              : channel.startsWith('focus-timer:')
+                ? focusTimerWindow
+                : mainWindow,
+          securityOptions,
+        )
     if (!trusted) {
       console.warn(`Rejected ${channel} IPC from an untrusted renderer frame.`)
       throw new Error('IPC request rejected: untrusted renderer frame.')
@@ -1209,6 +1223,9 @@ registerIpcHandler('settings:save', async (_event, key, value) => {
     if (focusTimerWindow && !focusTimerWindow.isDestroyed()) {
       focusTimerWindow.webContents.send('focus-timer:theme-updated', value)
     }
+    if (globalSearchWindow && !globalSearchWindow.isDestroyed()) {
+      globalSearchWindow.webContents.send('global-search:theme-updated', value)
+    }
   }
   if (key === 'focus-timer-always-on-top' && focusTimerWindow && !focusTimerWindow.isDestroyed()) {
     focusTimerWindow.setAlwaysOnTop(value)
@@ -1402,6 +1419,62 @@ registerIpcHandler('wellbeing:set-app-category', (_event, processName, category)
     hideQuickCaptureWindow()
     return true
   })
+  return true
+})
+function sanitizeSearchExecutePayload(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new TypeError('Invalid global search action payload.')
+  }
+  if (payload.kind === 'command') {
+    if (typeof payload.commandId !== 'string' || !payload.commandId.trim() || payload.commandId.length > 80) {
+      throw new TypeError('A valid command id is required.')
+    }
+    const safeParams = {}
+    if (payload.params && typeof payload.params === 'object' && !Array.isArray(payload.params)) {
+      for (const [key, value] of Object.entries(payload.params)) {
+        if (!/^[a-zA-Z0-9_]{1,40}$/.test(key)) continue
+        if (typeof value === 'string') safeParams[key] = value.slice(0, 500)
+        else if (typeof value === 'number' && Number.isFinite(value)) safeParams[key] = value
+      }
+    }
+    return { kind: 'command', commandId: payload.commandId.trim(), params: safeParams }
+  }
+  if (payload.kind === 'result') {
+    const action = payload.action
+    const allowedTypes = new Set(['open-task', 'open-note', 'open-timeline', 'navigate'])
+    if (!action || typeof action !== 'object' || Array.isArray(action) || !allowedTypes.has(action.type)) {
+      throw new TypeError('A valid search result action is required.')
+    }
+    const safeAction = { type: action.type }
+    for (const field of ['id', 'query', 'date', 'view']) {
+      if (typeof action[field] === 'string') safeAction[field] = action[field].slice(0, 240)
+    }
+    return { kind: 'result', action: safeAction }
+  }
+  throw new TypeError('Unsupported global search execution kind.')
+}
+registerIpcHandler('global-search:shortcut', () => settingsStore.load().globalShortcuts.globalSearch)
+registerIpcHandler('global-search:theme', () => settingsStore.load().theme)
+registerIpcHandler('global-search:hide', () => {
+  hideGlobalSearchWindow()
+  return true
+})
+registerIpcHandler('global-search:execute', (_event, payload) => {
+  const safePayload = sanitizeSearchExecutePayload(payload)
+  if (globalSearchWindow && !globalSearchWindow.isDestroyed()) {
+    clearTimeout(globalSearchHideTimer)
+    clearTimeout(globalSearchBlurTimer)
+    globalSearchWindow.hide()
+    globalSearchWindow.setOpacity(1)
+  }
+  showMainWindow()
+  if (!mainWindow || mainWindow.isDestroyed()) return false
+  const deliver = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    mainWindow.webContents.send('global-search:execute', safePayload)
+  }
+  if (mainWindow.webContents.isLoading()) mainWindow.webContents.once('did-finish-load', deliver)
+  else deliver()
   return true
 })
 registerAlarmToneIpc({
@@ -1721,6 +1794,122 @@ function openQuickCaptureWindow() {
   quickCaptureWindow.webContents.send('quick-capture:focus')
 }
 
+function hideGlobalSearchWindow() {
+  if (!globalSearchWindow || globalSearchWindow.isDestroyed() || !globalSearchWindow.isVisible()) return
+  clearTimeout(globalSearchHideTimer)
+  clearTimeout(globalSearchBlurTimer)
+  globalSearchWindow.setOpacity(0)
+  globalSearchHideTimer = setTimeout(() => {
+    if (!globalSearchWindow || globalSearchWindow.isDestroyed()) return
+    globalSearchWindow.hide()
+    globalSearchWindow.setOpacity(1)
+  }, 120)
+}
+
+function showGlobalSearchWindow() {
+  if (!globalSearchWindow || globalSearchWindow.isDestroyed()) {
+    const { x, y, width, height } = screen.getPrimaryDisplay().workArea
+    const winWidth = Math.min(640, Math.max(420, width - 48))
+    const winHeight = Math.min(520, Math.max(360, height - 100))
+    globalSearchWindow = new BrowserWindow({
+      title: 'MyDesk Search',
+      width: winWidth,
+      height: winHeight,
+      x: Math.round(x + (width - winWidth) / 2),
+      y: Math.round(y + Math.min(72, Math.max(24, (height - winHeight) / 4))),
+      frame: false,
+      transparent: true,
+      backgroundColor: '#00000000',
+      resizable: false,
+      show: false,
+      alwaysOnTop: true,
+      skipTaskbar: true,
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.cjs'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        webSecurity: true,
+        allowRunningInsecureContent: false,
+        webviewTag: false,
+        devTools: !app.isPackaged,
+      },
+    })
+    globalSearchWindow.setAlwaysOnTop(true)
+    globalSearchWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    globalSearchWindow.webContents.on('will-navigate', (event, url) => {
+      if (!isTrustedRendererUrl(url, {
+        isPackaged: app.isPackaged,
+        devServerUrl: process.env.VITE_DEV_SERVER_URL,
+        appPath: app.getAppPath(),
+      })) event.preventDefault()
+    })
+    globalSearchWindow.webContents.on('will-redirect', (event, url) => {
+      if (!isTrustedRendererUrl(url, {
+        isPackaged: app.isPackaged,
+        devServerUrl: process.env.VITE_DEV_SERVER_URL,
+        appPath: app.getAppPath(),
+      })) event.preventDefault()
+    })
+    globalSearchWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+      console.error(`MyDesk Global Search window failed to load (${errorCode}): ${errorDescription} (${validatedURL})`)
+    })
+    globalSearchWindow.once('ready-to-show', () => {
+      if (!globalSearchWindow || globalSearchWindow.isDestroyed()) return
+      globalSearchWindow.setOpacity(1)
+      globalSearchWindow.show()
+      globalSearchWindow.focus()
+      globalSearchWindow.webContents.send('global-search:focus')
+    })
+    globalSearchWindow.on('blur', () => {
+      clearTimeout(globalSearchBlurTimer)
+      globalSearchBlurTimer = setTimeout(hideGlobalSearchWindow, 110)
+    })
+    globalSearchWindow.on('closed', () => {
+      clearTimeout(globalSearchHideTimer)
+      clearTimeout(globalSearchBlurTimer)
+      globalSearchWindow = null
+    })
+
+    if (app.isPackaged) {
+      globalSearchWindow.loadFile(path.join(app.getAppPath(), 'dist', 'index.html'), {
+        query: { 'global-search': '1' },
+      }).catch(error => console.error(`MyDesk Global Search could not load: ${error.message}`))
+    } else {
+      const url = new URL(process.env.VITE_DEV_SERVER_URL)
+      url.searchParams.set('global-search', '1')
+      globalSearchWindow.loadURL(url.toString()).catch(error => {
+        console.error(`MyDesk Global Search could not load: ${error.message}`)
+      })
+    }
+    return
+  }
+
+  clearTimeout(globalSearchHideTimer)
+  clearTimeout(globalSearchBlurTimer)
+  globalSearchWindow.setOpacity(1)
+  if (globalSearchWindow.isVisible()) {
+    hideGlobalSearchWindow()
+    return
+  }
+  globalSearchWindow.show()
+  globalSearchWindow.focus()
+  globalSearchWindow.webContents.send('global-search:focus')
+}
+
+function openGlobalSearchWindow() {
+  if (!globalSearchWindow || globalSearchWindow.isDestroyed()) {
+    showGlobalSearchWindow()
+    return
+  }
+  clearTimeout(globalSearchHideTimer)
+  clearTimeout(globalSearchBlurTimer)
+  globalSearchWindow.setOpacity(1)
+  globalSearchWindow.show()
+  globalSearchWindow.focus()
+  globalSearchWindow.webContents.send('global-search:focus')
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     title: 'MyDesk',
@@ -1827,6 +2016,7 @@ app.whenReady().then(async () => {
     createWindow()
     shortcutManager = new ShortcutManager(globalShortcut, {
       quickCapture: showQuickCaptureWindow,
+      globalSearch: showGlobalSearchWindow,
       startFocus: startFocusFromShortcut,
       toggleMainWindow,
     })
