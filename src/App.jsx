@@ -1366,6 +1366,24 @@ function App() {
     return note.id
   }
 
+  function saveDashboardNote(text) {
+    const body = text.trim()
+    if (!body) return false
+    const now = new Date().toISOString()
+    const note = normalizeNote({
+      id: createId(),
+      title: body.split(/\r?\n/)[0].slice(0, 80),
+      body,
+      createdAt: now,
+      updatedAt: now,
+      category: 'Dashboard',
+    })
+    markNotesPendingSave()
+    setNotes(current => [note, ...current])
+    setSelectedNoteId(note.id)
+    return true
+  }
+
   function updateNote(field, value, noteId = selectedNoteId) {
     markNotesPendingSave()
     setNotes(current => current.map(note => (
@@ -1745,6 +1763,7 @@ function App() {
               onToggleTask={toggleTask}
               onStartFocus={startFocus}
               onFinishFocus={finishFocus}
+              onSaveQuickNote={saveDashboardNote}
               onSaveTask={saveTask}
               onToggleMustWin={toggleMustWin}
               onSetFocusShield={value => saveSetting('focus-shield-enabled', value)}

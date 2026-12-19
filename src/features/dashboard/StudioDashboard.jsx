@@ -42,11 +42,14 @@ export default function StudioDashboard({
   onToggleTask,
   onStartFocus,
   onFinishFocus,
+  onSaveQuickNote,
 }) {
   const [now, setNow] = useState(() => new Date())
   const [focusPreset, setFocusPreset] = useState(25)
   const [selectedTaskId, setSelectedTaskId] = useState('')
   const [quoteOffset, setQuoteOffset] = useState(0)
+  const [quickNote, setQuickNote] = useState('')
+  const [quickNoteSaved, setQuickNoteSaved] = useState(false)
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 1000)
@@ -185,6 +188,33 @@ export default function StudioDashboard({
         <button type="button" onClick={() => setQuoteOffset(current => (current + 1) % quotes.length)} aria-label="Show another quote">
           <Icon name="arrow" size={16} />
         </button>
+      </section>
+
+      <section className="premium-quick-write" aria-labelledby="quick-write-title">
+        <div>
+          <p className="premium-eyebrow">CLEAR YOUR MIND</p>
+          <h2 id="quick-write-title">Write for yourself</h2>
+        </div>
+        <form onSubmit={event => {
+          event.preventDefault()
+          if (!quickNote.trim()) return
+          if (onSaveQuickNote?.(quickNote)) {
+            setQuickNote('')
+            setQuickNoteSaved(true)
+            window.setTimeout(() => setQuickNoteSaved(false), 2200)
+          }
+        }}>
+          <textarea
+            value={quickNote}
+            onChange={event => setQuickNote(event.target.value)}
+            placeholder="Capture a thought, reflection, or idea…"
+            aria-label="Write a private note"
+            rows={2}
+          />
+          <button type="submit" disabled={!quickNote.trim()}>
+            {quickNoteSaved ? 'Saved' : 'Save note'}
+          </button>
+        </form>
       </section>
 
       <div className="premium-dashboard-grid">

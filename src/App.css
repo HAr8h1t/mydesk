@@ -8362,6 +8362,7 @@ time,
 }
 @media (max-width: 700px) {
   .premium-dashboard-header,.wellbeing-page-header { align-items:flex-start; flex-direction:column; }
+  .premium-quick-write { grid-template-columns: 1fr; }
   .premium-header-summary { width:100%; justify-content:space-between; }
   .premium-dashboard-header h1 { font-size:32px; }
   .premium-quote { grid-template-columns:42px minmax(0,1fr) 34px; padding:14px; }
@@ -8451,6 +8452,83 @@ time,
 .app-shell[data-theme="dark"] .wellbeing-date-shortcuts button,
 .app-shell[data-theme="dark"] .wellbeing-view-tabs button {
   color: #cbd4cf;
+}
+
+.premium-quick-write {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  align-items: center;
+  gap: 18px;
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border: 1px solid #e5e9e3;
+  border-radius: 16px;
+  background: rgba(255,255,255,.78);
+}
+.premium-quick-write h2 {
+  margin: 0;
+  color: #30382f;
+  font-size: 16px;
+}
+.premium-quick-write form {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 92px;
+  gap: 8px;
+}
+.premium-quick-write textarea {
+  min-height: 54px;
+  resize: none;
+  padding: 9px 11px;
+  border: 1px solid #e3e7df;
+  border-radius: 10px;
+  outline: none;
+  color: #414943;
+  background: #f8f9f6;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.premium-quick-write textarea:focus {
+  border-color: #91a995;
+  box-shadow: 0 0 0 3px rgba(120,165,137,.12);
+}
+.premium-quick-write form button {
+  min-height: 54px;
+  border: 0;
+  border-radius: 10px;
+  color: #fff;
+  background: #668f70;
+  font-size: 11px;
+  font-weight: 750;
+}
+.premium-quick-write form button:disabled { opacity: .45; cursor: default; }
+.app-shell[data-theme="dark"] .premium-quick-write {
+  border-color: #39413f;
+  background: #222929;
+}
+.app-shell[data-theme="dark"] .premium-quick-write h2 { color: #edf1ed; }
+.app-shell[data-theme="dark"] .premium-quick-write textarea {
+  border-color: #414a48;
+  color: #edf1ed;
+  background: #1b2222;
+}
+
+.wellbeing-page-grid {
+  grid-template-columns: minmax(0,1fr) 300px;
+}
+.wellbeing-main-panel {
+  padding: 20px;
+}
+.wellbeing-side-panel {
+  position: sticky;
+  top: 12px;
+  max-height: calc(100vh - 210px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.wellbeing-history-bar,
+.wellbeing-main-panel,
+.wellbeing-side-panel section {
+  box-shadow: 0 8px 28px rgba(55,66,58,.025);
 }
 
 .app-shell[data-theme="dark"] .nav-item:hover {

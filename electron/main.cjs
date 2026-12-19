@@ -1403,6 +1403,9 @@ function createWindow() {
   mainWindow.once('ready-to-show', () => {
     if (!process.argv.includes('--hidden')) mainWindow.show()
   })
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+    console.error(`MyDesk renderer failed to load (${errorCode}): ${errorDescription} (${validatedURL})`)
+  })
   mainWindow.on('close', event => {
     if (!app.isQuitting && tray) {
       event.preventDefault()
