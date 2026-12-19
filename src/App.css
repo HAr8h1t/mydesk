@@ -8701,3 +8701,40 @@ time,
   .shortcut-preference-row { align-items:flex-start; flex-direction:column; }
   .shortcut-preference-row > button { width:100%; }
 }
+html:has(.focus-timer-page),
+body:has(.focus-timer-page) { width:100%; height:100%; min-width:0; min-height:0; overflow:hidden; background:transparent; }
+#root:has(.focus-timer-page) { width:100%; height:100%; }
+.focus-timer-page { width:100%; height:100%; padding:8px; color:#303832; }
+.focus-timer-panel { display:flex; height:100%; flex-direction:column; padding:13px 15px 14px; overflow:hidden; border:1px solid #e3e9e2; border-radius:16px; background:#fff; box-shadow:0 12px 38px rgba(34,48,38,.14); }
+.focus-timer-header { display:flex; min-height:29px; align-items:center; justify-content:space-between; -webkit-app-region:drag; }
+.focus-timer-brand { display:flex; align-items:center; gap:8px; color:#747e75; font-size:11px; font-weight:700; letter-spacing:.15px; }
+.focus-timer-mark { display:grid; width:22px; height:22px; place-items:center; border-radius:7px; color:#fff; background:#668f70; font-size:11px; font-weight:800; }
+.focus-timer-hide { display:grid; width:26px; height:26px; place-items:center; padding:0; border:0; border-radius:7px; color:#8a928b; background:transparent; font-size:20px; line-height:1; -webkit-app-region:no-drag; }
+.focus-timer-hide:hover { color:#454e46; background:#f0f3ef; }
+.focus-timer-session { min-width:0; margin-top:9px; }
+.focus-timer-status { margin:0 0 4px; color:#6b9272; font-size:9px; font-weight:800; letter-spacing:.75px; text-transform:uppercase; }
+.focus-timer-session h1 { overflow:hidden; margin:0; color:#303832; font-size:15px; font-weight:680; text-overflow:ellipsis; white-space:nowrap; }
+.focus-timer-detail { overflow:hidden; margin:4px 0 0; color:#8a938b; font-size:10px; text-overflow:ellipsis; white-space:nowrap; }
+.focus-timer-clock { margin:9px 0 7px; color:#29362d; font-size:45px; font-weight:650; letter-spacing:-2px; line-height:1; text-align:center; font-variant-numeric:tabular-nums; }
+.focus-timer-progress { height:5px; overflow:hidden; border-radius:99px; background:#edf1ec; }
+.focus-timer-progress span { display:block; height:100%; border-radius:inherit; background:#78a589; transition:width 250ms linear; }
+.focus-timer-actions { display:grid; grid-template-columns:1fr 1fr; gap:7px; margin-top:11px; }
+.focus-timer-actions button { min-height:32px; border-radius:8px; font-size:10px; font-weight:700; }
+.focus-timer-primary { border:0; color:#fff; background:#668f70; }
+.focus-timer-primary:hover { background:#587f62; }
+.focus-timer-end { border:1px solid #e2e8e1; color:#566258; background:#f7f9f6; }
+.focus-timer-end:hover { background:#edf2ec; }
+.focus-timer-cancel { grid-column:1/-1; min-height:22px !important; border:0; color:#9b6b5e; background:transparent; }
+.focus-timer-actions button:disabled { opacity:.55; }
+.focus-timer-error { margin:7px 0 0; color:#a45d4e; font-size:10px; }
+.focus-timer-page[data-theme="dark"] .focus-timer-panel { border-color:#3a4540; color:#e7ece8; background:#202825; box-shadow:0 12px 38px rgba(0,0,0,.32); }
+.focus-timer-page[data-theme="dark"] .focus-timer-brand,
+.focus-timer-page[data-theme="dark"] .focus-timer-detail { color:#aebbb2; }
+.focus-timer-page[data-theme="dark"] .focus-timer-session h1,
+.focus-timer-page[data-theme="dark"] .focus-timer-clock { color:#edf3ee; }
+.focus-timer-page[data-theme="dark"] .focus-timer-hide { color:#aebbb2; }
+.focus-timer-page[data-theme="dark"] .focus-timer-hide:hover { color:#fff; background:#303a35; }
+.focus-timer-page[data-theme="dark"] .focus-timer-progress { background:#37433c; }
+.focus-timer-page[data-theme="dark"] .focus-timer-end { border-color:#414d46; color:#e0e9e2; background:#303a35; }
+.focus-timer-page[data-theme="dark"] .focus-timer-end:hover { background:#3a4740; }
+.focus-timer-page[data-theme="dark"] .focus-timer-cancel { color:#e5afa2; }

@@ -40,6 +40,8 @@ let backupScheduler
 let shortcutManager
 let mainWindow
 let quickCaptureWindow
+let focusTimerWindow
+let focusTimerReady = false
 let tray
 let databasePath
 let wellbeingStore
@@ -98,7 +100,7 @@ function sendMainWindowEvent(channel) {
 
 function startFocusFromShortcut() {
   if (focusStore?.active()) {
-    sendMainWindowEvent('focus:show-requested')
+    showFocusTimerWindow()
     return
   }
   sendMainWindowEvent('focus:start-requested')
@@ -151,7 +153,7 @@ async function openStores() {
     {
       shouldNotify: () => settingsStore.load().focusNotificationsEnabled,
       onNotificationClick: () => {
-        if (focusStore.active()) sendMainWindowEvent('focus:show-requested')
+        if (focusStore.active() || (focusTimerWindow && !focusTimerWindow.isDestroyed())) showFocusTimerWindow()
         else showMainWindow()
       },
     },
@@ -279,6 +281,131 @@ function startForegroundWindowHelper() {
     })
   } catch (error) {
     console.error('The foreground-window helper could not be started.', error)
+  }
+}
+
+function pauseFocusSession(id) {
+  if (typeof id !== 'string' || !id || id.length > 120) throw new TypeError('A focus session id is required.')
+  const paused = focusStore.pause(id)
+  focusScheduler.refresh()
+  broadcastFocusState()
+  return paused
+}
+
+function resumeFocusSession(id) {
+  if (typeof id !== 'string' || !id || id.length > 120) throw new TypeError('A focus session id is required.')
+  const resumed = focusStore.resume(id)
+  focusScheduler.refresh()
+  broadcastFocusState()
+  return resumed
+}
+
+function finishFocusSession(id, cancel) {
+  if (typeof id !== 'string' || !id || id.length > 120 || typeof cancel !== 'boolean') {
+    throw new TypeError('A focus session id and end choice are required.')
+  }
+  const finished = focusStore.finish(id, new Date(), cancel)
+  reconcileSyncType('focus-session')
+  reconcileSyncType('task')
+  focusScheduler.refresh()
+  if (finished?.status === 'cancelled') {
+    notifyFocus('Focus session cancelled', 'The session was cancelled and not counted as completed work.')
+  } else if (finished?.status === 'completed') {
+    notifyFocus('Focus session complete', finished.taskTitle ? `You focused on ${finished.taskTitle}.` : 'Your focus session is complete.')
+  }
+  if (finished) broadcastFocusCompleted(finished)
+  broadcastFocusState()
+  broadcastDataChanged(['focus-session', 'task'])
+  return finished
+}
+
+function showFocusTimerWindow() {
+  if (!focusStore?.active()) {
+    if (focusTimerWindow && !focusTimerWindow.isDestroyed() && focusTimerReady) {
+      focusTimerWindow.show()
+      focusTimerWindow.focus()
+    }
+    return
+  }
+  if (!focusTimerWindow || focusTimerWindow.isDestroyed()) {
+    const { x, y, width, height } = screen.getPrimaryDisplay().workArea
+    focusTimerReady = false
+    focusTimerWindow = new BrowserWindow({
+      title: 'MyDesk Focus Timer',
+      width: 360,
+      height: 276,
+      x: Math.max(x, x + width - 380),
+      y: Math.max(y, y + height - 296),
+      frame: false,
+      resizable: false,
+      show: false,
+      alwaysOnTop: settingsStore.load().focusTimerAlwaysOnTop,
+      skipTaskbar: true,
+      backgroundColor: '#f7f7f4',
+      webPreferences: {
+        preload: path.join(__dirname, 'focus-timer-preload.cjs'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        webSecurity: true,
+        allowRunningInsecureContent: false,
+        webviewTag: false,
+        devTools: !app.isPackaged,
+      },
+    })
+    focusTimerWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    focusTimerWindow.webContents.on('will-navigate', (event, url) => {
+      if (!isTrustedRendererUrl(url, {
+        isPackaged: app.isPackaged,
+        devServerUrl: process.env.VITE_DEV_SERVER_URL,
+        appPath: app.getAppPath(),
+      })) event.preventDefault()
+    })
+    focusTimerWindow.webContents.on('will-redirect', (event, url) => {
+      if (!isTrustedRendererUrl(url, {
+        isPackaged: app.isPackaged,
+        devServerUrl: process.env.VITE_DEV_SERVER_URL,
+        appPath: app.getAppPath(),
+      })) event.preventDefault()
+    })
+    focusTimerWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+      console.error(`MyDesk Focus Timer failed to load (${errorCode}): ${errorDescription} (${validatedURL})`)
+    })
+    focusTimerWindow.once('ready-to-show', () => {
+      focusTimerReady = true
+      if (!focusTimerWindow || focusTimerWindow.isDestroyed()) return
+      if (focusStore?.active()) {
+        focusTimerWindow.show()
+        focusTimerWindow.focus()
+      }
+    })
+    focusTimerWindow.on('close', event => {
+      if (!app.isQuitting) {
+        event.preventDefault()
+        focusTimerWindow.hide()
+      }
+    })
+    focusTimerWindow.on('closed', () => {
+      focusTimerWindow = null
+      focusTimerReady = false
+    })
+
+    if (app.isPackaged) {
+      focusTimerWindow.loadFile(path.join(app.getAppPath(), 'dist', 'index.html'), {
+        query: { 'focus-timer': '1' },
+      }).catch(error => console.error(`MyDesk Focus Timer could not load: ${error.message}`))
+    } else {
+      const url = new URL(process.env.VITE_DEV_SERVER_URL)
+      url.searchParams.set('focus-timer', '1')
+      focusTimerWindow.loadURL(url.toString()).catch(error => {
+        console.error(`MyDesk Focus Timer could not load: ${error.message}`)
+      })
+    }
+    return
+  }
+  if (focusTimerReady) {
+    focusTimerWindow.show()
+    focusTimerWindow.focus()
   }
 }
 
@@ -504,7 +631,11 @@ async function withDatabaseMaintenance(operation) {
 
 function registerIpcHandler(channel, handler) {
   ipcMain.handle(channel, async (event, ...args) => {
-    const trustedWindow = channel.startsWith('quick-capture:') ? quickCaptureWindow : mainWindow
+    const trustedWindow = channel.startsWith('quick-capture:')
+      ? quickCaptureWindow
+      : channel.startsWith('focus-timer:')
+        ? focusTimerWindow
+        : mainWindow
     const trusted = isTrustedIpcSender(event, trustedWindow, {
       isPackaged: app.isPackaged,
       devServerUrl: process.env.VITE_DEV_SERVER_URL,
@@ -545,6 +676,12 @@ function broadcastFocusState() {
   })
 }
 
+function broadcastFocusCompleted(session) {
+  BrowserWindow.getAllWindows().forEach(window => {
+    if (!window.isDestroyed()) window.webContents.send('focus:completed', session)
+  })
+}
+
 function notifyFocus(title, body) {
   let enabled
   try {
@@ -561,7 +698,7 @@ function notifyFocus(title, body) {
   try {
     const notification = new Notification({ title, body })
     notification.on('click', () => {
-      if (focusStore?.active()) sendMainWindowEvent('focus:show-requested')
+      if (focusStore?.active() || (focusTimerWindow && !focusTimerWindow.isDestroyed())) showFocusTimerWindow()
       else showMainWindow()
     })
     notification.show()
@@ -1009,6 +1146,12 @@ registerIpcHandler('settings:save', async (_event, key, value) => {
     })
   }
   if (key === 'theme') updateTitleBarTheme(value)
+  if (key === 'theme' && focusTimerWindow && !focusTimerWindow.isDestroyed()) {
+    focusTimerWindow.webContents.send('focus-timer:theme-updated', value)
+  }
+  if (key === 'focus-timer-always-on-top' && focusTimerWindow && !focusTimerWindow.isDestroyed()) {
+    focusTimerWindow.setAlwaysOnTop(value)
+  }
   if (key === 'tracking-enabled') {
     trackingEnabled = value
     if (value) {
@@ -1142,6 +1285,7 @@ registerIpcHandler('wellbeing:set-app-category', (_event, processName, category)
       }, now)
       reconcileSyncType('focus-session')
       focusScheduler.refresh()
+      showFocusTimerWindow()
       notifyFocus('Focus session started', `Your ${targetMinutes}-minute session is underway.`)
       broadcastFocusState()
       broadcastDataChanged(['focus-session'])
@@ -1219,6 +1363,7 @@ registerIpcHandler('focus:start', (_event, session) => {
   const started = focusStore.start(session)
   reconcileSyncType('focus-session')
   focusScheduler.refresh()
+  showFocusTimerWindow()
   notifyFocus(
     started.mode === 'break' ? 'Break started' : 'Focus session started',
     started.taskTitle || `Your ${started.targetMinutes}-minute session is underway.`,
@@ -1227,31 +1372,24 @@ registerIpcHandler('focus:start', (_event, session) => {
   return started
 })
 registerIpcHandler('focus:finish', (_event, id, discard) => {
-  if (typeof id !== 'string' || !id || id.length > 120 || typeof discard !== 'boolean') {
-    throw new TypeError('A focus session id and end choice are required.')
-  }
-  const finished = focusStore.finish(id, new Date(), Boolean(discard))
-  reconcileSyncType('focus-session')
-  reconcileSyncType('task')
-  focusScheduler.refresh()
-  if (finished?.status === 'cancelled') notifyFocus('Focus session cancelled', 'The session was cancelled and not counted as completed work.')
-  broadcastFocusState()
-  broadcastDataChanged(['focus-session', 'task'])
-  return finished
+  return finishFocusSession(id, discard)
 })
 registerIpcHandler('focus:pause', (_event, id) => {
-  if (typeof id !== 'string' || !id || id.length > 120) throw new TypeError('A focus session id is required.')
-  const paused = focusStore.pause(id)
-  focusScheduler.refresh()
-  broadcastFocusState()
-  return paused
+  return pauseFocusSession(id)
 })
 registerIpcHandler('focus:resume', (_event, id) => {
-  if (typeof id !== 'string' || !id || id.length > 120) throw new TypeError('A focus session id is required.')
-  const resumed = focusStore.resume(id)
-  focusScheduler.refresh()
-  broadcastFocusState()
-  return resumed
+  return resumeFocusSession(id)
+})
+registerIpcHandler('focus-timer:state', () => ({
+  session: focusStore.active(),
+  theme: settingsStore.load().theme,
+}))
+registerIpcHandler('focus-timer:pause', (_event, id) => pauseFocusSession(id))
+registerIpcHandler('focus-timer:resume', (_event, id) => resumeFocusSession(id))
+registerIpcHandler('focus-timer:finish', (_event, id, cancel) => finishFocusSession(id, cancel))
+registerIpcHandler('focus-timer:hide', () => {
+  if (focusTimerWindow && !focusTimerWindow.isDestroyed()) focusTimerWindow.hide()
+  return true
 })
 registerIpcHandler('focus:record-manual', (_event, session) => {
   const saved = focusStore.recordManual(session)
