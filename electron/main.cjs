@@ -21,6 +21,7 @@ const { AuthService, EncryptedCredentialStore } = require('./auth-service.cjs')
 const { BackupScheduler } = require('./backup-scheduler.cjs')
 const { isTrustedIpcSender, isTrustedRendererUrl } = require('./ipc-security.cjs')
 const { createDatabaseSnapshot, inspectDatabaseBackup, updateAttachmentPaths } = require('./backup-service.cjs')
+const { ShortcutManager } = require('./shortcut-manager.cjs')
 
 let taskStore
 let reminderStore
@@ -35,6 +36,7 @@ let alarmToneService
 let syncStore
 let authService
 let backupScheduler
+let shortcutManager
 let mainWindow
 let quickCaptureWindow
 let tray
@@ -60,11 +62,45 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', () => {
-    if (!mainWindow) return
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.show()
-    mainWindow.focus()
+    showMainWindow()
   })
+}
+
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow()
+    return
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
+
+function toggleMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible()) {
+    showMainWindow()
+    return
+  }
+  mainWindow.hide()
+}
+
+function sendMainWindowEvent(channel) {
+  showMainWindow()
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  const send = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    mainWindow.webContents.send(channel)
+  }
+  if (mainWindow.webContents.isLoading()) mainWindow.webContents.once('did-finish-load', send)
+  else send()
+}
+
+function startFocusFromShortcut() {
+  if (focusStore?.active()) {
+    sendMainWindowEvent('focus:show-requested')
+    return
+  }
+  sendMainWindowEvent('focus:start-requested')
 }
 
 function waitForPendingDatabaseOperations() {
@@ -311,13 +347,7 @@ async function createTray() {
   tray.setContextMenu(Menu.buildFromTemplate([
     {
       label: 'Open MyDesk',
-      click: () => {
-        if (!mainWindow || mainWindow.isDestroyed()) createWindow()
-        else {
-          mainWindow.show()
-          mainWindow.focus()
-        }
-      },
+      click: showMainWindow,
     },
     { type: 'separator' },
     {
@@ -329,11 +359,7 @@ async function createTray() {
     },
   ]))
   tray.on('double-click', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) createWindow()
-    else {
-      mainWindow.show()
-      mainWindow.focus()
-    }
+    showMainWindow()
   })
 }
 
@@ -916,6 +942,12 @@ registerIpcHandler('settings:load', () => settingsStore.load())
 registerIpcHandler('settings:save', async (_event, key, value) => {
   const previousTone = key === 'alarm-tone' ? settingsStore.load().alarmTone : null
   const saved = settingsStore.save(key, value)
+  if (key === 'global-shortcuts') {
+    const status = shortcutManager.apply(saved)
+    BrowserWindow.getAllWindows().forEach(window => {
+      if (!window.isDestroyed()) window.webContents.send('app:shortcut-status', status)
+    })
+  }
   if (key === 'theme') updateTitleBarTheme(value)
   if (key === 'tracking-enabled') {
     trackingEnabled = value
@@ -941,6 +973,7 @@ registerIpcHandler('settings:save', async (_event, key, value) => {
 registerIpcHandler('app:login-item-settings', () => ({
   openAtLogin: app.getLoginItemSettings().openAtLogin,
 }))
+registerIpcHandler('app:shortcut-status', () => shortcutManager?.getStatus() || {})
 registerIpcHandler('app:set-login-item-settings', (_event, openAtLogin) => {
   if (typeof openAtLogin !== 'boolean') throw new TypeError('Login startup must be enabled or disabled.')
   app.setLoginItemSettings({ openAtLogin, args: ['--hidden'] })
@@ -1433,29 +1466,14 @@ app.whenReady().then(async () => {
   await createTray()
   startWellbeingTracking()
   createWindow()
-
-  if (!globalShortcut.register('CommandOrControl+Shift+N', () => {
-    let window = mainWindow
-    if (!window) {
-      createWindow()
-      window = mainWindow
-      if (window) window.webContents.once('did-finish-load', () => window.webContents.send('notes:quick-capture'))
-      return
-    }
-    window.show()
-    window.focus()
-    if (window.webContents.isLoading()) {
-      window.webContents.once('did-finish-load', () => window.webContents.send('notes:quick-capture'))
-    } else {
-      window.webContents.send('notes:quick-capture')
-    }
-  })) {
-    console.error('The Ctrl+Shift+N quick-capture shortcut could not be registered.')
-  }
-  if (!globalShortcut.register('Alt+Space', () => {
-    showQuickCaptureWindow()
-  })) {
-    console.error('The Alt+Space quick-capture shortcut could not be registered.')
+  shortcutManager = new ShortcutManager(globalShortcut, {
+    quickCapture: showQuickCaptureWindow,
+    startFocus: startFocusFromShortcut,
+    toggleMainWindow,
+  })
+  const shortcutStatus = shortcutManager.apply(settingsStore.load().globalShortcuts)
+  if (Object.values(shortcutStatus).some(status => !status.registered)) {
+    console.warn('One or more MyDesk keyboard shortcuts could not be registered:', shortcutStatus)
   }
 
   app.on('activate', () => {
@@ -1470,7 +1488,7 @@ app.whenReady().then(async () => {
 
   app.on('before-quit', () => {
     app.isQuitting = true
-    globalShortcut.unregisterAll()
+    shortcutManager?.unregisterAll()
     closeStores()
   })
 })

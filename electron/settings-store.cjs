@@ -1,6 +1,7 @@
 const { DatabaseSync } = require('node:sqlite')
 const path = require('node:path')
 const audioContract = require('../shared/audio-contract.json')
+const { defaultShortcuts, validateShortcutPreferences } = require('./shortcut-manager.cjs')
 
 const themes = new Set(['warm', 'dark', 'ocean', 'forest'])
 const alarmToneIds = new Set(audioContract.alarmTones.map(tone => tone.id))
@@ -15,6 +16,10 @@ const settingKeys = new Set([
   'alarm-tone',
   'focus-shield-enabled',
   'tracking-enabled',
+  'global-shortcuts',
+  'focus-notifications-enabled',
+  'close-to-tray',
+  'focus-timer-always-on-top',
 ])
 
 function isAlarmTone(value) {
@@ -63,6 +68,12 @@ class SettingsStore {
       soundEffectsEnabled: settings['sound-effects-enabled'] === true,
       focusShieldEnabled: settings['focus-shield-enabled'] === true,
       trackingEnabled: settings['tracking-enabled'] !== false,
+      globalShortcuts: settings['global-shortcuts']
+        ? validateShortcutPreferences(settings['global-shortcuts'])
+        : { ...defaultShortcuts },
+      focusNotificationsEnabled: settings['focus-notifications-enabled'] !== false,
+      closeToTray: settings['close-to-tray'] !== false,
+      focusTimerAlwaysOnTop: settings['focus-timer-always-on-top'] !== false,
       uiSoundVolume: Number.isFinite(settings['ui-sound-volume'])
         ? Math.min(1, Math.max(0, settings['ui-sound-volume']))
         : 0.25,
@@ -104,6 +115,11 @@ class SettingsStore {
     }
     if (key === 'tracking-enabled' && typeof value !== 'boolean') {
       throw new TypeError('Digital wellbeing tracking must be enabled or disabled.')
+    }
+    if (key === 'global-shortcuts') value = validateShortcutPreferences(value)
+    if (['focus-notifications-enabled', 'close-to-tray', 'focus-timer-always-on-top'].includes(key)
+      && typeof value !== 'boolean') {
+      throw new TypeError('This desktop preference must be enabled or disabled.')
     }
     if (key === 'ui-sound-volume' && (!Number.isFinite(value) || value < 0 || value > 1)) {
       throw new TypeError('Sound volume must be between 0 and 1.')

@@ -2,9 +2,21 @@ const { contextBridge, ipcRenderer } = require('electron')
 
 let quickCaptureCallback
 let quickCapturePending = false
+let focusShortcutCallback
+let pendingFocusShortcut
+let focusShowCallback
+let pendingFocusShow = false
 ipcRenderer.on('notes:quick-capture', () => {
   if (quickCaptureCallback) quickCaptureCallback()
   else quickCapturePending = true
+})
+ipcRenderer.on('focus:start-requested', () => {
+  if (focusShortcutCallback) focusShortcutCallback()
+  else pendingFocusShortcut = true
+})
+ipcRenderer.on('focus:show-requested', () => {
+  if (focusShowCallback) focusShowCallback()
+  else pendingFocusShow = true
 })
 
 contextBridge.exposeInMainWorld('mydesk', {
@@ -41,6 +53,12 @@ contextBridge.exposeInMainWorld('mydesk', {
   app: {
     getLoginItemSettings: () => ipcRenderer.invoke('app:login-item-settings'),
     setLoginItemSettings: openAtLogin => ipcRenderer.invoke('app:set-login-item-settings', openAtLogin),
+    shortcutStatus: () => ipcRenderer.invoke('app:shortcut-status'),
+    onShortcutStatus: callback => {
+      const listener = (_event, status) => callback(status)
+      ipcRenderer.on('app:shortcut-status', listener)
+      return () => ipcRenderer.removeListener('app:shortcut-status', listener)
+    },
   },
   tasks: {
     load: () => ipcRenderer.invoke('tasks:list'),
@@ -116,6 +134,26 @@ contextBridge.exposeInMainWorld('mydesk', {
       const listener = (_event, session) => callback(session)
       ipcRenderer.on('focus:completed', listener)
       return () => ipcRenderer.removeListener('focus:completed', listener)
+    },
+    onShortcutStart: callback => {
+      focusShortcutCallback = callback
+      if (pendingFocusShortcut) {
+        pendingFocusShortcut = false
+        callback()
+      }
+      return () => {
+        if (focusShortcutCallback === callback) focusShortcutCallback = undefined
+      }
+    },
+    onShortcutShow: callback => {
+      focusShowCallback = callback
+      if (pendingFocusShow) {
+        pendingFocusShow = false
+        callback()
+      }
+      return () => {
+        if (focusShowCallback === callback) focusShowCallback = undefined
+      }
     },
     onError: callback => {
       const listener = (_event, message) => callback(message)

@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
 const { SettingsStore } = require('./settings-store.cjs')
+const { defaultShortcuts } = require('./shortcut-manager.cjs')
 
 test('persists themes and calendar events with validation', t => {
   const store = new SettingsStore(':memory:')
@@ -10,6 +11,10 @@ test('persists themes and calendar events with validation', t => {
   assert.equal(store.load().soundEffectsEnabled, false)
   assert.equal(store.load().focusShieldEnabled, false)
   assert.equal(store.load().trackingEnabled, true)
+  assert.deepEqual(store.load().globalShortcuts, defaultShortcuts)
+  assert.equal(store.load().focusNotificationsEnabled, true)
+  assert.equal(store.load().closeToTray, true)
+  assert.equal(store.load().focusTimerAlwaysOnTop, true)
   assert.equal(store.load().uiSoundVolume, 0.25)
   assert.deepEqual(store.load().alarmTone, { type: 'built-in', id: 'alarm-default' })
   store.save('theme', 'ocean')
@@ -19,6 +24,12 @@ test('persists themes and calendar events with validation', t => {
   store.save('tracking-enabled', false)
   store.save('ui-sound-volume', 0.4)
   store.save('alarm-tone', { type: 'built-in', id: 'alarm-soft' })
+  store.save('global-shortcuts', {
+    quickCapture: 'Control+Alt+Q',
+    startFocus: 'Control+Alt+G',
+    toggleMainWindow: 'Control+Alt+H',
+  })
+  store.save('close-to-tray', false)
   assert.equal(store.load().theme, 'ocean')
   assert.deepEqual(store.load().events, events)
   assert.equal(store.load().soundEffectsEnabled, true)
@@ -26,6 +37,8 @@ test('persists themes and calendar events with validation', t => {
   assert.equal(store.load().trackingEnabled, false)
   assert.equal(store.load().uiSoundVolume, 0.4)
   assert.deepEqual(store.load().alarmTone, { type: 'built-in', id: 'alarm-soft' })
+  assert.equal(store.load().globalShortcuts.quickCapture, 'Control+Alt+Q')
+  assert.equal(store.load().closeToTray, false)
   assert.throws(() => store.save('theme', 'unknown'), /supported color theme/)
   assert.throws(() => store.save('calendar-events', [{ id: 'broken' }]), /valid date/)
   assert.throws(() => store.save('calendar-events', [{
@@ -37,5 +50,10 @@ test('persists themes and calendar events with validation', t => {
   assert.throws(() => store.save('ui-sound-volume', 1.1), /between 0 and 1/)
   assert.throws(() => store.save('focus-shield-enabled', 'yes'), /Focus Shield/)
   assert.throws(() => store.save('tracking-enabled', 'yes'), /tracking/)
+  assert.throws(() => store.save('global-shortcuts', {
+    ...defaultShortcuts,
+    startFocus: defaultShortcuts.quickCapture,
+  }), /different keyboard shortcut/)
+  assert.throws(() => store.save('focus-notifications-enabled', 'yes'), /enabled or disabled/)
   assert.throws(() => store.save('alarm-tone', { type: 'built-in', id: 'unknown' }), /supported built-in/)
 })

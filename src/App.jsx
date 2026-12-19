@@ -34,6 +34,16 @@ const eventCategories = [
 const taskPriorities = ['Low', 'Medium', 'High', 'Urgent']
 const taskStatuses = ['pending', 'postponed', 'completed']
 const reminderRepeats = ['none', 'daily', 'weekly', 'monthly']
+const defaultGlobalShortcuts = {
+  quickCapture: 'Control+Alt+Space',
+  startFocus: 'Control+Alt+F',
+  toggleMainWindow: 'Control+Alt+M',
+}
+const shortcutLabels = {
+  quickCapture: 'Quick Capture',
+  startFocus: 'Start Focus Session',
+  toggleMainWindow: 'Show / Hide MyDesk',
+}
 
 const initialNotes = [
   {
@@ -543,6 +553,7 @@ function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readStorage('mydesk-sidebar-collapsed', false))
   const [timelineInitialDate, setTimelineInitialDate] = useState('')
   const [theme, setTheme] = useState(() => readStorage('mydesk-theme', 'warm'))
+  const [globalShortcuts, setGlobalShortcuts] = useState(defaultGlobalShortcuts)
   const [settingsReady, setSettingsReady] = useState(() => !window.mydesk?.settings)
   const [settingsError, setSettingsError] = useState('')
   const [soundEffectsEnabled, setSoundEffectsEnabled] = useState(() => readStorage('mydesk-sound-effects-enabled', false))
@@ -627,6 +638,7 @@ function App() {
     database.load().then(async saved => {
       if (!active) return
       setTheme(saved.theme)
+      setGlobalShortcuts(saved.globalShortcuts || defaultGlobalShortcuts)
       setAutoBackupEnabled(saved.autoBackupEnabled)
       setBackupDirectory(saved.backupDirectory)
       setSoundEffectsEnabled(saved.soundEffectsEnabled === true)
@@ -691,6 +703,27 @@ function App() {
       active = false
       unsubscribeCompleted()
       unsubscribeError()
+    }
+  }, [])
+
+  useEffect(() => {
+    const api = window.mydesk?.focus
+    if (!api) return undefined
+    const unsubscribeStart = api.onShortcutStart?.(() => {
+      setActiveView('Focus')
+      void startFocus({
+        id: createId(),
+        mode: 'focus',
+        targetMinutes: 25,
+        taskId: '',
+        taskTitle: '',
+        category: 'Deep Work',
+      })
+    })
+    const unsubscribeShow = api.onShortcutShow?.(() => setActiveView('Focus'))
+    return () => {
+      unsubscribeStart?.()
+      unsubscribeShow?.()
     }
   }, [])
 
@@ -1074,6 +1107,7 @@ function App() {
       if (key === 'theme') {
         setTheme(value)
       }
+      if (key === 'global-shortcuts') setGlobalShortcuts(value)
       if (key === 'auto-backup-enabled') setAutoBackupEnabled(value)
       if (key === 'backup-directory') setBackupDirectory(value)
       if (key === 'sound-effects-enabled') setSoundEffectsEnabled(value)
@@ -1891,6 +1925,7 @@ function App() {
             <SettingsPage
               theme={theme}
               onSaveSetting={saveSetting}
+              globalShortcuts={globalShortcuts}
               autoBackupEnabled={autoBackupEnabled}
               backupDirectory={backupDirectory}
               soundEffectsEnabled={soundEffectsEnabled}
@@ -2975,6 +3010,7 @@ function FocusPage({ tasks, activeSession, focusShieldEnabled, onSetFocusShield,
 function SettingsPage({
   theme,
   onSaveSetting,
+  globalShortcuts,
   autoBackupEnabled,
   backupDirectory,
   soundEffectsEnabled,
@@ -2992,6 +3028,9 @@ function SettingsPage({
   const [toneError, setToneError] = useState('')
   const [launchAtLogin, setLaunchAtLogin] = useState(false)
   const [loginSettingAvailable, setLoginSettingAvailable] = useState(false)
+  const [shortcutStatus, setShortcutStatus] = useState({})
+  const [recordingShortcut, setRecordingShortcut] = useState('')
+  const [shortcutError, setShortcutError] = useState('')
   const ringtoneInput = useRef(null)
   useEffect(() => () => stopTonePreview(), [])
   useEffect(() => {
@@ -3006,6 +3045,72 @@ function SettingsPage({
     })
     return () => { active = false }
   }, [onSetError])
+  useEffect(() => {
+    const appApi = window.mydesk?.app
+    if (!appApi?.shortcutStatus) return undefined
+    let active = true
+    const unsubscribe = appApi.onShortcutStatus?.(status => {
+      if (active) setShortcutStatus(status)
+    })
+    appApi.shortcutStatus().then(status => {
+      if (active) setShortcutStatus(status)
+    }).catch(error => {
+      if (active) setShortcutError(`Shortcut status could not be loaded: ${error.message}`)
+    })
+    return () => {
+      active = false
+      unsubscribe?.()
+    }
+  }, [])
+
+  function displayShortcut(accelerator) {
+    return accelerator.replace('Control', 'Ctrl').replace('Super', 'Win')
+  }
+
+  function recordShortcutKey(action, event) {
+    event.preventDefault()
+    event.stopPropagation()
+    if (event.key === 'Escape') {
+      setRecordingShortcut('')
+      setShortcutError('')
+      return
+    }
+    if (['Control', 'Alt', 'Shift', 'Meta'].includes(event.key)) return
+    if (!event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
+      setShortcutError('Include at least one modifier such as Ctrl or Alt.')
+      return
+    }
+    const key = event.code === 'Space'
+      ? 'Space'
+      : event.key.length === 1
+        ? event.key.toUpperCase()
+        : ({ ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right' }[event.key] || event.key)
+    const modifiers = [
+      event.ctrlKey && 'Control',
+      event.altKey && 'Alt',
+      event.shiftKey && 'Shift',
+      event.metaKey && 'Super',
+    ].filter(Boolean)
+    const accelerator = [...modifiers, key].join('+')
+    if (Object.entries(globalShortcuts).some(([otherAction, value]) => otherAction !== action && value === accelerator)) {
+      setShortcutError('That shortcut is already assigned to another MyDesk action.')
+      return
+    }
+    const updated = { ...globalShortcuts, [action]: accelerator }
+    onSaveSetting('global-shortcuts', updated).then(saved => {
+      if (saved) {
+        setRecordingShortcut('')
+        setShortcutError('')
+      }
+    })
+  }
+
+  async function restoreShortcuts() {
+    setShortcutError('')
+    if (await onSaveSetting('global-shortcuts', defaultGlobalShortcuts)) {
+      setRecordingShortcut('')
+    }
+  }
   const themes = [
     { id: 'warm', label: 'Warm', description: 'Soft, familiar neutrals' },
     { id: 'dark', label: 'Dark', description: 'A quieter low-light palette' },
@@ -3216,6 +3321,39 @@ function SettingsPage({
         </div>
         {alarmToneNotice && <p className="sound-tone-notice" role="status">{alarmToneNotice}</p>}
         {toneError && <p className="sound-tone-error" role="alert">{toneError}</p>}
+      </section>
+
+      <section className="settings-card surface-card">
+        <div className="section-heading">
+          <div><p className="eyebrow">KEYBOARD</p><h2>Global shortcuts</h2></div>
+          <button type="button" className="calendar-today" onClick={restoreShortcuts}>Restore defaults</button>
+        </div>
+        <p className="settings-description">Shortcuts work while another app is active. Select Record, then press a key combination. Escape cancels recording.</p>
+        <div className="shortcut-preference-list">
+          {Object.entries(shortcutLabels).map(([action, label]) => {
+            const status = shortcutStatus[action]
+            return (
+              <div className="shortcut-preference-row" key={action}>
+                <span><strong>{label}</strong><small>{status?.message || 'Shortcut status unavailable.'}</small></span>
+                <button
+                  type="button"
+                  className={recordingShortcut === action ? 'shortcut-recording' : ''}
+                  onClick={() => {
+                    setShortcutError('')
+                    setRecordingShortcut(action)
+                  }}
+                  onKeyDown={event => {
+                    if (recordingShortcut === action) recordShortcutKey(action, event)
+                  }}
+                  aria-pressed={recordingShortcut === action}
+                >
+                  {recordingShortcut === action ? 'Press shortcut…' : displayShortcut(globalShortcuts[action])}
+                </button>
+              </div>
+            )
+          })}
+        </div>
+        {shortcutError && <p className="task-form-error" role="alert">{shortcutError}</p>}
       </section>
 
       {loginSettingAvailable && (
