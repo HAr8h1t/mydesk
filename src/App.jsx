@@ -15,6 +15,8 @@ import {
 } from './services/sound-effects.js'
 import SyncAccountPanel from './components/SyncAccountPanel.jsx'
 import OnboardingModal from './components/OnboardingModal.jsx'
+import GlobalSearchPalette from './components/GlobalSearchPalette.jsx'
+import { createCommandRegistry } from './features/search/command-registry.js'
 import NotesView from './features/notes/NotesView.jsx'
 import StudioDashboard from './features/dashboard/StudioDashboard.jsx'
 import DigitalWellbeingPage from './features/wellbeing/DigitalWellbeingPage.jsx'
@@ -616,6 +618,9 @@ function App() {
   const [trackingEnabled, setTrackingEnabled] = useState(() => readStorage('mydesk-tracking-enabled', true))
   const [focusShieldNotice, setFocusShieldNotice] = useState('')
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
+  const [pendingTaskDraft, setPendingTaskDraft] = useState(null)
+  const [pendingReminderDraft, setPendingReminderDraft] = useState(null)
+  const [pendingEventDraft, setPendingEventDraft] = useState(null)
   const [taskActionError, setTaskActionError] = useState('')
   const [noteSearch, setNoteSearch] = useState('')
   const [selectedNoteId, setSelectedNoteId] = useState(storedContent.notes[0]?.id ?? null)
@@ -1799,6 +1804,16 @@ function App() {
         <header className="topbar">
           <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activeView}</strong></div>
           <div className="topbar-right">
+            <button
+              type="button"
+              className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[var(--studio-border,#e5e5de)] bg-[var(--studio-soft,#f4f4f0)] text-xs opacity-80 hover:opacity-100 transition-opacity"
+              onClick={() => setCommandPaletteOpen(true)}
+              aria-label="Open Global Search (Ctrl+K)"
+            >
+              <Icon name="search" size={14} />
+              <span>Search…</span>
+              <kbd className="text-[10px] opacity-65">Ctrl K</kbd>
+            </button>
             <span className="today-label"><span className="status-dot" /> All changes saved</span>
             <div className="top-avatar">{userProfile?.name?.trim()?.[0]?.toUpperCase() || 'M'}</div>
           </div>
@@ -1860,6 +1875,8 @@ function App() {
               onUpdateTask={updateTask}
               onToggleTask={toggleTask}
               onDeleteTask={deleteTask}
+              prefillDraft={pendingTaskDraft}
+              onPrefillConsumed={() => setPendingTaskDraft(null)}
             />
           )}
 
@@ -1890,6 +1907,8 @@ function App() {
               onSnooze={snoozeReminder}
               onDelete={deleteReminder}
               onSetError={setReminderStoreError}
+              prefillDraft={pendingReminderDraft}
+              onPrefillConsumed={() => setPendingReminderDraft(null)}
             />
           )}
 
@@ -1900,6 +1919,8 @@ function App() {
               reminders={reminders}
               onSaveEvent={saveEvent}
               onDeleteEvent={deleteEvent}
+              prefillDraft={pendingEventDraft}
+              onPrefillConsumed={() => setPendingEventDraft(null)}
               onOpenTimeline={date => {
                 setTimelineInitialDate(date)
                 setActiveView('Timeline')
@@ -2016,22 +2037,85 @@ function App() {
       )}
       {focusShieldNotice && <div className="focus-shield-toast" role="status">{focusShieldNotice}</div>}
       {commandPaletteOpen && (
-        <CommandPalette
-          onClose={() => setCommandPaletteOpen(false)}
-          onNavigate={view => setActiveView(view)}
-          activeFocus={activeFocus}
-          onStartFocus={() => startFocus({
-            id: createId(),
-            mode: 'focus',
-            targetMinutes: 25,
-            taskId: '',
-            taskTitle: '',
-            category: 'Deep Work',
+        <GlobalSearchPalette
+          Icon={Icon}
+          commands={createCommandRegistry({
+            navigate: view => setActiveView(view),
+            openTasksView: (filter, query) => {
+              setTaskFilter(filter || 'All')
+              setTaskSearch(query || '')
+              setActiveView('Tasks')
+            },
+            openGoals: () => {
+              setTaskFilter('All')
+              setTaskSearch('')
+              setActiveView('Dashboard')
+            },
+            openTimeline: date => {
+              setTimelineInitialDate(date || dateKey(new Date()))
+              setActiveView('Timeline')
+            },
+            showTodayTasks: () => {
+              setActiveView('Dashboard')
+            },
+            openCreateTask: params => {
+              setPendingTaskDraft({
+                title: params?.title || '',
+                dueDate: params?.dueDate || '',
+              })
+              setActiveView('Tasks')
+            },
+            createNote: text => createNote(text || ''),
+            openCreateReminder: params => {
+              const targetDate = params?.date || dateKey(new Date())
+              const targetTime = params?.time || '09:00'
+              setPendingReminderDraft({
+                title: params?.title || '',
+                scheduledAt: `${targetDate}T${targetTime}`,
+              })
+              setActiveView('Reminders')
+            },
+            openCreateEvent: params => {
+              const startTime = params?.startTime || '09:00'
+              const endTime = minutesToTime(Math.min(23 * 60 + 59, timeToMinutes(startTime) + 60))
+              setPendingEventDraft({
+                title: params?.title || '',
+                date: params?.date || dateKey(new Date()),
+                startTime,
+                endTime,
+              })
+              setActiveView('Calendar')
+            },
+            startFocus: minutes => {
+              setActiveView('Focus')
+              startFocus({
+                id: createId(),
+                mode: 'focus',
+                targetMinutes: Number(minutes) || 25,
+                taskId: '',
+                taskTitle: '',
+                category: 'Deep Work',
+              })
+            },
           })}
-          onFinishFocus={() => finishFocus(false)}
-          onCreateTask={createTaskFromPalette}
-          onCreateNote={createNote}
-          onBackup={triggerBackup}
+          localData={{ tasks, notes, reminders, alarms, events, alarmHistory }}
+          onExecuteResult={action => {
+            if (!action) return
+            if (action.type === 'open-task') {
+              setTaskFilter('All')
+              setTaskSearch(action.query || '')
+              setActiveView('Tasks')
+            } else if (action.type === 'open-note' && action.id) {
+              setSelectedNoteId(action.id)
+              setActiveView('Notes')
+            } else if (action.type === 'open-timeline') {
+              setTimelineInitialDate(action.date || dateKey(new Date()))
+              setActiveView('Timeline')
+            } else if (action.type === 'navigate' && action.view) {
+              setActiveView(action.view)
+            }
+          }}
+          onClose={() => setCommandPaletteOpen(false)}
         />
       )}
       {settingsReady && !userProfile && (
@@ -2040,68 +2124,6 @@ function App() {
           onComplete={profile => saveSetting('user-profile', profile)}
         />
       )}
-    </div>
-  )
-}
-
-function CommandPalette({
-  onClose, onNavigate, activeFocus, onStartFocus, onFinishFocus,
-  onCreateTask, onCreateNote, onBackup,
-}) {
-  const [query, setQuery] = useState('')
-  const inputRef = useRef(null)
-  const views = ['Dashboard', 'Timeline', 'Focus', 'Calendar', 'Tasks', 'Reminders', 'Alarms', 'Notes', 'Settings']
-  const commands = [
-    ...views.map(view => ({
-      id: `view-${view}`,
-      label: `Open ${view}`,
-      keywords: view.toLowerCase(),
-      action: () => onNavigate(view),
-    })),
-    ...(!activeFocus ? [{
-      id: 'start-focus',
-      label: 'Start a 25-minute focus session',
-      keywords: 'focus timer start',
-      action: onStartFocus,
-    }] : [{
-      id: 'finish-focus',
-      label: 'Finish the active focus session',
-      keywords: 'focus timer stop finish',
-      action: onFinishFocus,
-    }]),
-    { id: 'create-note', label: 'Create a note', keywords: 'note new', action: () => onCreateNote('') },
-    { id: 'backup', label: 'Create a database backup', keywords: 'backup sqlite save', action: onBackup },
-    ...(query.trim() ? [
-      { id: 'create-task', label: `Create task “${query.trim()}”`, keywords: 'task new capture', action: () => onCreateTask(query.trim()) },
-      { id: 'create-note-text', label: `Save “${query.trim()}” as a note`, keywords: 'note capture', action: () => onCreateNote(query.trim()) },
-    ] : []),
-  ]
-  const filtered = commands.filter(command => `${command.label} ${command.keywords}`.toLowerCase().includes(query.trim().toLowerCase()))
-
-  useEffect(() => {
-    inputRef.current?.focus()
-  }, [])
-
-  function run(command) {
-    command.action()
-    onClose()
-  }
-
-  return (
-    <div className="command-palette-backdrop" role="presentation" onMouseDown={event => {
-      if (event.target === event.currentTarget) onClose()
-    }}>
-      <section className="command-palette" role="dialog" aria-modal="true" aria-labelledby="command-palette-title">
-        <h2 id="command-palette-title">Command palette</h2>
-        <label><Icon name="search" size={18} /><input ref={inputRef} value={query} onChange={event => setQuery(event.target.value)} placeholder="Search commands or type a task…" aria-label="Search commands" /></label>
-        <div className="command-palette-results">
-          {filtered.map((command, index) => <button type="button" key={command.id} className={index === 0 ? 'command-palette-first' : ''} onClick={() => run(command)}>
-            <span>{command.label}</span><kbd>{index === 0 ? '↵' : 'CTRL K'}</kbd>
-          </button>)}
-          {!filtered.length && <p>No matching commands.</p>}
-        </div>
-        <footer><span>Navigate anywhere, start focus, or create something</span><button type="button" onClick={onClose}>Esc</button></footer>
-      </section>
     </div>
   )
 }
@@ -2436,9 +2458,19 @@ function TaskRow({ task, onToggle, onDelete }) {
   )
 }
 
-function TasksPage({ tasks, allTasks, events, taskFilter, taskSearch, taskActionError, setTaskFilter, setTaskSearch, onSaveTask, onUpdateTask, onToggleTask, onDeleteTask }) {
+function TasksPage({ tasks, allTasks, events, taskFilter, taskSearch, taskActionError, setTaskFilter, setTaskSearch, onSaveTask, onUpdateTask, onToggleTask, onDeleteTask, prefillDraft, onPrefillConsumed }) {
   const [formOpen, setFormOpen] = useState(false)
   const [editingTask, setEditingTask] = useState(null)
+
+  useEffect(() => {
+    if (!prefillDraft) return
+    setEditingTask({
+      title: prefillDraft.title || '',
+      dueDate: prefillDraft.dueDate || '',
+    })
+    setFormOpen(true)
+    onPrefillConsumed?.()
+  }, [prefillDraft, onPrefillConsumed])
 
   function openTaskForm(task = null) {
     setEditingTask(task)
@@ -3737,7 +3769,7 @@ function TimelineEntry({ activity }) {
   )
 }
 
-function CalendarPage({ events, tasks, reminders, onSaveEvent, onDeleteEvent, onMoveItem, onToggleTask, onOpenTimeline }) {
+function CalendarPage({ events, tasks, reminders, onSaveEvent, onDeleteEvent, onMoveItem, onToggleTask, onOpenTimeline, prefillDraft, onPrefillConsumed }) {
   const [viewType, setViewType] = useState('Month')
   const [currentDate, setCurrentDate] = useState(() => new Date())
   const [selectedDate, setSelectedDate] = useState(() => dateKey(new Date()))
@@ -3747,6 +3779,22 @@ function CalendarPage({ events, tasks, reminders, onSaveEvent, onDeleteEvent, on
   const [draggedItem, setDraggedItem] = useState(null)
   const [eventDraft, setEventDraft] = useState({})
   const touchStart = useRef(null)
+
+  useEffect(() => {
+    if (!prefillDraft) return
+    setEditingId(null)
+    setEventDraft({
+      title: prefillDraft.title || '',
+      date: prefillDraft.date || selectedDate,
+      startTime: prefillDraft.startTime || '09:00',
+      endTime: prefillDraft.endTime || '10:00',
+      category: 'Personal',
+      repeat: 'none',
+      notes: '',
+    })
+    setFormOpen(true)
+    onPrefillConsumed?.()
+  }, [prefillDraft, onPrefillConsumed, selectedDate])
 
   function openEventForm(date = selectedDate, event = null) {
     setEditingId(event?.id ?? null)
@@ -4153,12 +4201,25 @@ function AlarmRingingOverlay({ alarm, onSnooze, onDismiss }) {
   )
 }
 
-function RemindersPage({ tasks, events, reminders, onSave, onComplete, onSnooze, onDelete }) {
+function RemindersPage({ tasks, events, reminders, onSave, onComplete, onSnooze, onDelete, prefillDraft, onPrefillConsumed }) {
   const [formOpen, setFormOpen] = useState(false)
   const [editingReminder, setEditingReminder] = useState(null)
   const [eventId, setEventId] = useState('')
   const [filter, setFilter] = useState('Upcoming')
   const [contextMessage, setContextMessage] = useState('')
+
+  useEffect(() => {
+    if (!prefillDraft) return
+    setEditingReminder({
+      title: prefillDraft.title || '',
+      scheduledAt: prefillDraft.scheduledAt || '',
+      sourceType: 'manual',
+      repeat: 'none',
+      status: 'active',
+    })
+    setFormOpen(true)
+    onPrefillConsumed?.()
+  }, [prefillDraft, onPrefillConsumed])
 
   const filteredReminders = reminders.filter(reminder => (
     filter === 'All'

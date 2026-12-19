@@ -14,6 +14,7 @@ const { NoteStore } = require('./note-store.cjs')
 const { FocusStore } = require('./focus-store.cjs')
 const { FocusScheduler } = require('./focus-scheduler.cjs')
 const { SettingsStore } = require('./settings-store.cjs')
+const { SearchService, MAX_QUERY_LENGTH } = require('./search-service.cjs')
 const { AlarmToneService } = require('./alarm-tone-service.cjs')
 const { registerAlarmToneIpc } = require('./ipc/alarm-tone-ipc.cjs')
 const { SyncStore } = require('./sync-store.cjs')
@@ -33,6 +34,7 @@ let noteStore
 let focusStore
 let focusScheduler
 let settingsStore
+let searchService
 let alarmToneService
 let syncStore
 let authService
@@ -130,6 +132,7 @@ async function openStores() {
   noteStore = new NoteStore(databasePath)
   focusStore = new FocusStore(databasePath)
   settingsStore = new SettingsStore(databasePath)
+  searchService = new SearchService(databasePath)
   const settings = settingsStore.load()
   focusShieldEnabled = settings.focusShieldEnabled
   trackingEnabled = settings.trackingEnabled
@@ -209,12 +212,13 @@ function closeStores() {
   alarmScheduler?.stop()
   focusScheduler?.stop()
   backupScheduler?.stop()
-  const stores = [reminderStore, alarmStore, noteStore, focusStore, settingsStore, taskStore, syncStore]
+  const stores = [reminderStore, alarmStore, noteStore, focusStore, settingsStore, searchService, taskStore, syncStore]
   reminderStore = undefined
   alarmStore = undefined
   noteStore = undefined
   focusStore = undefined
   settingsStore = undefined
+  searchService = undefined
   taskStore = undefined
   syncStore = undefined
   authService = undefined
@@ -1175,6 +1179,21 @@ registerIpcHandler('notes:open-attachment', async (_event, noteId, attachmentId)
   if (error) throw new Error(`Unable to open attachment: ${error}`)
 })
 registerIpcHandler('settings:load', () => settingsStore.load())
+registerIpcHandler('search:query', (_event, query, options) => {
+  if (typeof query !== 'string') throw new TypeError('Search query must be a string.')
+  if (query.length > MAX_QUERY_LENGTH) throw new RangeError(`Search query must be at most ${MAX_QUERY_LENGTH} characters.`)
+  const safeOptions = {}
+  if (options && typeof options === 'object' && !Array.isArray(options)) {
+    if (options.limitPerCategory !== undefined) {
+      if (!Number.isInteger(options.limitPerCategory) || options.limitPerCategory < 1 || options.limitPerCategory > 20) {
+        throw new RangeError('limitPerCategory must be an integer between 1 and 20.')
+      }
+      safeOptions.limitPerCategory = options.limitPerCategory
+    }
+  }
+  if (!searchService) throw new Error('Search service is not initialized yet.')
+  return searchService.search(query, safeOptions)
+})
 registerIpcHandler('settings:save', async (_event, key, value) => {
   const previousTone = key === 'alarm-tone' ? settingsStore.load().alarmTone : null
   const saved = settingsStore.save(key, value)

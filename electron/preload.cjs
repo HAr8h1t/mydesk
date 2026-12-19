@@ -175,6 +175,9 @@ contextBridge.exposeInMainWorld('mydesk', {
     chooseAlarmTone: () => ipcRenderer.invoke('settings:choose-alarm-tone'),
     getAlarmToneData: (id, extension) => ipcRenderer.invoke('settings:get-alarm-tone-data', id, extension),
   },
+  search: {
+    query: (query, options) => ipcRenderer.invoke('search:query', query, options),
+  },
   sync: {
     state: () => ipcRenderer.invoke('sync:state'),
     activateAccount: accountId => ipcRenderer.invoke('sync:activate-account', accountId),
