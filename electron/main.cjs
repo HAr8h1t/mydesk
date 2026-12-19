@@ -64,7 +64,8 @@ const pendingOperationWaiters = []
 app.setName('MyDesk')
 app.setAppUserModelId('com.mydesk.app')
 
-if (!app.requestSingleInstanceLock()) {
+const hasSingleInstanceLock = app.requestSingleInstanceLock()
+if (!hasSingleInstanceLock) {
   app.quit()
 } else {
   app.on('second-instance', () => {
@@ -1769,10 +1770,22 @@ function createWindow() {
   })
 
   mainWindow.once('ready-to-show', () => {
-    if (!process.argv.includes('--hidden')) mainWindow.show()
+    if (!process.argv.includes('--hidden')) {
+      mainWindow.show()
+      mainWindow.focus()
+    }
   })
   mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
     console.error(`MyDesk renderer failed to load (${errorCode}): ${errorDescription} (${validatedURL})`)
+    if (app.isPackaged && errorCode !== -3) {
+      dialog.showErrorBox('MyDesk could not load', `The interface failed to load (${errorCode}): ${errorDescription}\n\n${validatedURL}`)
+    }
+  })
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    console.error('MyDesk renderer process exited unexpectedly:', details)
+    if (app.isPackaged && !app.isQuitting && details.reason !== 'clean-exit') {
+      dialog.showErrorBox('MyDesk stopped unexpectedly', `The interface process stopped (${details.reason}). Please restart MyDesk.`)
+    }
   })
   mainWindow.on('close', event => {
     if (app.isQuitting) return
@@ -1791,28 +1804,50 @@ function createWindow() {
   if (app.isPackaged) {
     mainWindow.loadFile(
       path.join(app.getAppPath(), 'dist', 'index.html')
-    )
+    ).catch(error => {
+      console.error(`MyDesk could not load dist/index.html: ${error.message}`)
+      dialog.showErrorBox('MyDesk could not load', error.message || 'Unable to load the application interface.')
+    })
   } else {
-    mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL)
+    mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL).catch(error => {
+      console.error(`MyDesk could not load dev server URL: ${error.message}`)
+    })
   }
 }
 
 app.whenReady().then(async () => {
-  Menu.setApplicationMenu(null)
-  databasePath = path.join(app.getPath('userData'), 'mydesk.sqlite')
-  await openStores()
-  startSchedulers()
-  await createTray()
-  startWellbeingTracking()
-  createWindow()
-  shortcutManager = new ShortcutManager(globalShortcut, {
-    quickCapture: showQuickCaptureWindow,
-    startFocus: startFocusFromShortcut,
-    toggleMainWindow,
-  })
-  const shortcutStatus = shortcutManager.apply(settingsStore.load().globalShortcuts)
-  if (Object.values(shortcutStatus).some(status => !status.registered)) {
-    console.warn('One or more MyDesk keyboard shortcuts could not be registered:', shortcutStatus)
+  if (!hasSingleInstanceLock) return
+  try {
+    Menu.setApplicationMenu(null)
+    databasePath = path.join(app.getPath('userData'), 'mydesk.sqlite')
+    await openStores()
+    startSchedulers()
+    await createTray()
+    startWellbeingTracking()
+    createWindow()
+    shortcutManager = new ShortcutManager(globalShortcut, {
+      quickCapture: showQuickCaptureWindow,
+      startFocus: startFocusFromShortcut,
+      toggleMainWindow,
+    })
+    const shortcutStatus = shortcutManager.apply(settingsStore.load().globalShortcuts)
+    if (Object.values(shortcutStatus).some(status => !status.registered)) {
+      console.warn('One or more MyDesk keyboard shortcuts could not be registered:', shortcutStatus)
+    }
+  } catch (error) {
+    const message = error?.stack || error?.message || String(error)
+    console.error('MyDesk failed to start:', message)
+    try {
+      const userDataDir = app.getPath('userData')
+      await fs.mkdir(userDataDir, { recursive: true })
+      await fs.writeFile(path.join(userDataDir, 'startup-error.log'), `[${new Date().toISOString()}]\n${message}\n`, 'utf8')
+    } catch {
+      // Best-effort log write only.
+    }
+    dialog.showErrorBox('MyDesk failed to start', `${error?.message || String(error)}\n\nDetails were saved to startup-error.log inside your MyDesk user data folder.`)
+    app.isQuitting = true
+    app.quit()
+    return
   }
 
   app.on('activate', () => {

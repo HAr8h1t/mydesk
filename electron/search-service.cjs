@@ -129,6 +129,7 @@ class SearchService {
     this.databasePath = databasePath
     this.logger = logger
     this.database = new DatabaseSync(databasePath)
+    this.database.exec('PRAGMA busy_timeout = 5000')
     this.ensureIndexes()
   }
 
