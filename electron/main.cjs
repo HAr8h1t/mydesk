@@ -53,6 +53,20 @@ let trackingEnabled = true
 let pendingDatabaseOperations = 0
 const pendingOperationWaiters = []
 
+app.setName('MyDesk')
+app.setAppUserModelId('com.mydesk.app')
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.show()
+    mainWindow.focus()
+  })
+}
+
 function waitForPendingDatabaseOperations() {
   if (!pendingDatabaseOperations) return Promise.resolve()
   return new Promise(resolve => pendingOperationWaiters.push(resolve))
@@ -1340,6 +1354,7 @@ function showQuickCaptureWindow() {
 
 function createWindow() {
   mainWindow = new BrowserWindow({
+    title: 'MyDesk',
     width: 1280,
     height: 820,
     minWidth: 900,

@@ -8426,3 +8426,33 @@ time,
 .app-shell[data-theme="dark"] .wellbeing-period-summary strong { color:#edf1ed; }
 .app-shell[data-theme="dark"] .premium-focus-task select,
 .app-shell[data-theme="dark"] .wellbeing-history-bar input { border-color:#414a48; color:#edf1ed; background:#1b2222; }
+
+/* Keep interactive text legible across dark-theme hover states. */
+.app-shell[data-theme="dark"] button:hover,
+.app-shell[data-theme="dark"] .nav-item:hover,
+.app-shell[data-theme="dark"] .premium-section-heading button:hover,
+.app-shell[data-theme="dark"] .premium-quote > button:hover,
+.app-shell[data-theme="dark"] .premium-priority-list article:hover,
+.app-shell[data-theme="dark"] .premium-activity-list article:hover,
+.app-shell[data-theme="dark"] .wellbeing-view-tabs button:hover,
+.app-shell[data-theme="dark"] .wellbeing-date-shortcuts button:hover,
+.app-shell[data-theme="dark"] .wellbeing-history-dates button:hover {
+  color: #f1f5f1;
+}
+
+.app-shell[data-theme="dark"] .premium-priority-list article span,
+.app-shell[data-theme="dark"] .premium-activity-list article span,
+.app-shell[data-theme="dark"] .premium-activity-list time,
+.app-shell[data-theme="dark"] .wellbeing-category-list > div,
+.app-shell[data-theme="dark"] .wellbeing-app-ranking strong,
+.app-shell[data-theme="dark"] .wellbeing-app-ranking small,
+.app-shell[data-theme="dark"] .wellbeing-history-dates button,
+.app-shell[data-theme="dark"] .wellbeing-history-dates strong,
+.app-shell[data-theme="dark"] .wellbeing-date-shortcuts button,
+.app-shell[data-theme="dark"] .wellbeing-view-tabs button {
+  color: #cbd4cf;
+}
+
+.app-shell[data-theme="dark"] .nav-item:hover {
+  background: #303837;
+}
