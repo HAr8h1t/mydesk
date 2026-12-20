@@ -1578,6 +1578,14 @@ function createMobileApi({ database, files, share, notifications, idFactory = cr
             && isValidDateKey(settings['user-profile'].birthday)
             ? settings['user-profile']
             : null,
+          onboardingState: settings['onboarding-state']
+            && typeof settings['onboarding-state'] === 'object'
+            && !Array.isArray(settings['onboarding-state'])
+            && typeof settings['onboarding-state'].completed === 'boolean'
+            && Number.isInteger(settings['onboarding-state'].version)
+            && settings['onboarding-state'].version >= 1
+            ? settings['onboarding-state']
+            : null,
         }
       },
       save: async (key, value) => {
@@ -1610,6 +1618,26 @@ function createMobileApi({ database, files, share, notifications, idFactory = cr
             name: value.name.trim(),
             birthday: value.birthday,
             completedAt: value.completedAt || new Date().toISOString(),
+          }
+        }
+        if (key === 'onboarding-state') {
+          if (
+            !value
+            || typeof value !== 'object'
+            || Array.isArray(value)
+            || typeof value.completed !== 'boolean'
+            || !Number.isInteger(value.version)
+            || value.version < 1
+            || (value.skipped !== undefined && typeof value.skipped !== 'boolean')
+            || (value.completedAt !== undefined && typeof value.completedAt !== 'string')
+          ) {
+            throw new TypeError('Invalid onboarding state.')
+          }
+          value = {
+            completed: value.completed,
+            skipped: value.skipped === true,
+            completedAt: value.completedAt || new Date().toISOString(),
+            version: value.version,
           }
         }
         const settings = await getSetting('settings', {})

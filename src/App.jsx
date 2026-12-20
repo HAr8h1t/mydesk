@@ -15,6 +15,13 @@ import {
 } from './services/sound-effects.js'
 import SyncAccountPanel from './components/SyncAccountPanel.jsx'
 import OnboardingModal from './components/OnboardingModal.jsx'
+import GettingStartedSection from './components/GettingStartedSection.jsx'
+import {
+  ONBOARDING_STORAGE_KEY,
+  createOnboardingState,
+  isValidOnboardingState,
+  shouldShowOnboarding,
+} from './features/onboarding/onboarding-content.js'
 import GlobalSearchPalette from './components/GlobalSearchPalette.jsx'
 import { createCommandRegistry } from './features/search/command-registry.js'
 import NotesView from './features/notes/NotesView.jsx'
@@ -582,6 +589,11 @@ function App() {
       ? saved
       : null
   })
+  const [onboardingState, setOnboardingState] = useState(() => {
+    const saved = readStorage(ONBOARDING_STORAGE_KEY, null)
+    return isValidOnboardingState(saved) ? saved : null
+  })
+  const [onboardingReplayOpen, setOnboardingReplayOpen] = useState(false)
   const activeAlarmId = useRef(null)
   const [autoBackupEnabled, setAutoBackupEnabled] = useState(false)
   const [backupDirectory, setBackupDirectory] = useState('')
@@ -675,6 +687,7 @@ function App() {
       setUiSoundVolume(Number.isFinite(saved.uiSoundVolume) ? saved.uiSoundVolume : 0.25)
       setAlarmTone(saved.alarmTone || { type: 'built-in', id: 'alarm-default' })
       setUserProfile(saved.userProfile || null)
+      setOnboardingState(saved.onboardingState || null)
       if (saved.hasCalendarEvents) {
         setEvents(saved.events)
       } else if (storedContent.events.length) {
@@ -1163,6 +1176,7 @@ function App() {
         if (value.type === 'built-in') setAlarmToneNotice('')
       }
       if (key === 'user-profile') setUserProfile(value)
+      if (key === 'onboarding-state') setOnboardingState(value)
       return true
     } catch (error) {
       setSettingsError(`The setting could not be saved: ${error.message}`)
@@ -2124,6 +2138,8 @@ function App() {
               message={backupMessage}
               setMessage={setBackupMessage}
               userProfile={userProfile}
+              onOpenOnboarding={() => setOnboardingReplayOpen(true)}
+              onOpenSearch={() => setCommandPaletteOpen(true)}
             />
           )}
 
@@ -2149,10 +2165,16 @@ function App() {
           onClose={() => setCommandPaletteOpen(false)}
         />
       )}
-      {settingsReady && !userProfile && (
+      {(shouldShowOnboarding({ settingsReady, onboardingState, userProfile }) || onboardingReplayOpen) && (
         <OnboardingModal
           Icon={Icon}
-          onComplete={profile => saveSetting('user-profile', profile)}
+          globalShortcuts={globalShortcuts}
+          userProfile={userProfile}
+          replayMode={onboardingReplayOpen}
+          onSaveProfile={profile => saveSetting('user-profile', profile)}
+          onFinish={() => saveSetting('onboarding-state', createOnboardingState({ skipped: false }))}
+          onSkip={() => saveSetting('onboarding-state', createOnboardingState({ skipped: true }))}
+          onClose={() => setOnboardingReplayOpen(false)}
         />
       )}
     </div>
@@ -3156,6 +3178,8 @@ function SettingsPage({
   message,
   setMessage,
   userProfile,
+  onOpenOnboarding,
+  onOpenSearch,
 }) {
   const [busy, setBusy] = useState(false)
   const [exporting, setExporting] = useState('')
@@ -3427,8 +3451,22 @@ function SettingsPage({
 
   return (
     <>
-      <section className="page-title-row"><div><p className="eyebrow">MAKE MYDESK YOURS</p><h1>Settings<span>.</span></h1><p className="welcome-subtitle">Choose a color palette and keep your local data safe and portable.</p></div></section>
+      <section className="page-title-row">
+        <div>
+          <p className="eyebrow">MAKE MYDESK YOURS</p>
+          <h1>Settings<span>.</span></h1>
+          <p className="welcome-subtitle">Choose a color palette and keep your local data safe and portable.</p>
+        </div>
+        <button type="button" className="calendar-today" onClick={onOpenOnboarding}>
+          Explore MyDesk
+        </button>
+      </section>
       {message && <div className="settings-success" role="status">{message}</div>}
+      <GettingStartedSection
+        globalShortcuts={globalShortcuts}
+        onOpenOnboarding={onOpenOnboarding}
+        onOpenSearch={onOpenSearch}
+      />
       <section className="settings-card surface-card">
         <div className="section-heading"><div><p className="eyebrow">PERSONAL PROFILE</p><h2>About you</h2></div></div>
         <form

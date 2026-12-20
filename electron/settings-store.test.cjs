@@ -16,6 +16,7 @@ test('persists themes and calendar events with validation', t => {
   assert.equal(store.load().closeToTray, true)
   assert.equal(store.load().focusTimerAlwaysOnTop, true)
   assert.equal(store.load().uiSoundVolume, 0.25)
+  assert.equal(store.load().onboardingState, null)
   assert.deepEqual(store.load().alarmTone, { type: 'built-in', id: 'alarm-default' })
   store.save('theme', 'calm')
   assert.equal(store.load().theme, 'calm')
@@ -26,6 +27,12 @@ test('persists themes and calendar events with validation', t => {
   store.save('tracking-enabled', false)
   store.save('ui-sound-volume', 0.4)
   store.save('alarm-tone', { type: 'built-in', id: 'alarm-soft' })
+  store.save('onboarding-state', {
+    completed: true,
+    skipped: true,
+    completedAt: '2026-12-19T12:00:00.000Z',
+    version: 1,
+  })
   store.save('global-shortcuts', {
     quickCapture: 'Control+Alt+Q',
     startFocus: 'Control+Alt+G',
@@ -39,6 +46,12 @@ test('persists themes and calendar events with validation', t => {
   assert.equal(store.load().trackingEnabled, false)
   assert.equal(store.load().uiSoundVolume, 0.4)
   assert.deepEqual(store.load().alarmTone, { type: 'built-in', id: 'alarm-soft' })
+  assert.deepEqual(store.load().onboardingState, {
+    completed: true,
+    skipped: true,
+    completedAt: '2026-12-19T12:00:00.000Z',
+    version: 1,
+  })
   assert.equal(store.load().globalShortcuts.quickCapture, 'Control+Alt+Q')
   assert.equal(store.load().closeToTray, false)
   assert.throws(() => store.save('theme', 'unknown'), /supported color theme/)
@@ -58,4 +71,6 @@ test('persists themes and calendar events with validation', t => {
   }), /different keyboard shortcut/)
   assert.throws(() => store.save('focus-notifications-enabled', 'yes'), /enabled or disabled/)
   assert.throws(() => store.save('alarm-tone', { type: 'built-in', id: 'unknown' }), /supported built-in/)
+  assert.throws(() => store.save('onboarding-state', { completed: 'yes', version: 1 }), /Onboarding state/)
+  assert.throws(() => store.save('onboarding-state', { completed: true, version: 0 }), /Onboarding state/)
 })

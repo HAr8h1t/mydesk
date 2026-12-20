@@ -21,6 +21,7 @@ const settingKeys = new Set([
   'close-to-tray',
   'focus-timer-always-on-top',
   'user-profile',
+  'onboarding-state',
 ])
 
 function isAlarmTone(value) {
@@ -55,6 +56,17 @@ function isUserProfile(value) {
     return false
   }
   return Object.keys(value).every(key => ['name', 'birthday', 'completedAt'].includes(key))
+}
+
+function isOnboardingState(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  if (typeof value.completed !== 'boolean') return false
+  if (!Number.isInteger(value.version) || value.version < 1) return false
+  if (value.skipped !== undefined && typeof value.skipped !== 'boolean') return false
+  if (value.completedAt !== undefined && (typeof value.completedAt !== 'string' || (value.completedAt && !Number.isFinite(Date.parse(value.completedAt))))) {
+    return false
+  }
+  return Object.keys(value).every(key => ['completed', 'skipped', 'completedAt', 'version'].includes(key))
 }
 
 class SettingsStore {
@@ -94,6 +106,7 @@ class SettingsStore {
         ? settings['alarm-tone']
         : { type: 'built-in', id: 'alarm-default' },
       userProfile: isUserProfile(settings['user-profile']) ? settings['user-profile'] : null,
+      onboardingState: isOnboardingState(settings['onboarding-state']) ? settings['onboarding-state'] : null,
     }
   }
 
@@ -151,6 +164,15 @@ class SettingsStore {
         completedAt: value.completedAt || new Date().toISOString(),
       }
     }
+    if (key === 'onboarding-state') {
+      if (!isOnboardingState(value)) throw new TypeError('Onboarding state is invalid.')
+      value = {
+        completed: value.completed,
+        skipped: value.skipped === true,
+        completedAt: value.completedAt || new Date().toISOString(),
+        version: value.version,
+      }
+    }
     this.database.prepare(`
       INSERT INTO app_settings (key, value) VALUES (?, ?)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value
@@ -163,4 +185,4 @@ class SettingsStore {
   }
 }
 
-module.exports = { SettingsStore, isAlarmTone, isCalendarDate, isUserProfile }
+module.exports = { SettingsStore, isAlarmTone, isCalendarDate, isUserProfile, isOnboardingState }
