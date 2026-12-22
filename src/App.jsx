@@ -632,6 +632,7 @@ function App() {
   const [trackingEnabled, setTrackingEnabled] = useState(() => readStorage('mydesk-tracking-enabled', true))
   const [focusShieldNotice, setFocusShieldNotice] = useState('')
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
+  const [windowMaximized, setWindowMaximized] = useState(false)
   const [pendingTaskDraft, setPendingTaskDraft] = useState(null)
   const [pendingReminderDraft, setPendingReminderDraft] = useState(null)
   const [pendingEventDraft, setPendingEventDraft] = useState(null)
@@ -710,8 +711,27 @@ function App() {
   }, [])
 
   useEffect(() => {
+    const controls = window.mydesk?.windowControls
+    if (!controls) return undefined
+    let active = true
+    controls.isMaximized?.().then(result => {
+      if (active) setWindowMaximized(Boolean(result?.maximized))
+    }).catch(() => {})
+    const unsubscribe = controls.onMaximizedChanged?.(maximized => {
+      if (active) setWindowMaximized(Boolean(maximized))
+    })
+    return () => {
+      active = false
+      unsubscribe?.()
+    }
+  }, [])
+
+  useEffect(() => {
     const handleKeyDown = event => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      const key = event.key.toLowerCase()
+      const openSearch = ((event.ctrlKey || event.metaKey) && key === 'k')
+        || ((event.ctrlKey || event.metaKey) && event.altKey && key === 'p')
+      if (openSearch) {
         event.preventDefault()
         setCommandPaletteOpen(true)
       } else if (event.key === 'Escape') {
@@ -1865,8 +1885,28 @@ function App() {
       .format(new Date())
   ))
 
+  const hasWindowControls = Boolean(window.mydesk?.windowControls)
+  const themeSwatches = [
+    { id: 'warm', label: 'Warm', color: '#e08963' },
+    { id: 'calm', label: 'Calm', color: '#5c8a7b' },
+    { id: 'dark', label: 'Dark', color: '#2b3436' },
+    { id: 'ocean', label: 'Ocean', color: '#4d8da6' },
+    { id: 'forest', label: 'Forest', color: '#5a8f62' },
+  ]
+  const syncLabel = noteSaveState === 'saving'
+    ? 'Saving…'
+    : noteSaveState === 'error'
+      ? 'Save error'
+      : 'All changes saved'
+
   return (
-    <div className="app-shell" data-theme={theme} data-sidebar-collapsed={sidebarCollapsed}>
+    <div
+      className="app-shell"
+      data-theme={theme}
+      data-sidebar-collapsed={sidebarCollapsed}
+      data-maximized={windowMaximized ? 'true' : 'false'}
+      data-frameless={hasWindowControls ? 'true' : 'false'}
+    >
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark"><Icon name="brand" size={22} /></div>
@@ -1919,24 +1959,103 @@ function App() {
       </aside>
 
       <main className="main-panel">
-        <header className="topbar">
-          <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activeView}</strong></div>
+        <header
+          className="topbar"
+          onDoubleClick={event => {
+            if (!hasWindowControls) return
+            if (event.target.closest('button, input, select, a, [role="button"]')) return
+            void window.mydesk.windowControls.toggleMaximize()
+          }}
+        >
+          <div className="breadcrumb">
+            <span className="topbar-brand-dot" aria-hidden="true" />
+            <span>Workspace</span>
+            <span className="crumb-slash">/</span>
+            <strong>{activeView}</strong>
+          </div>
           <div className="topbar-right">
             <button
               type="button"
-              className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[var(--studio-border,#e5e5de)] bg-[var(--studio-soft,#f4f4f0)] text-xs opacity-80 hover:opacity-100 transition-opacity"
+              className="topbar-search-pill"
               onClick={() => setCommandPaletteOpen(true)}
-              aria-label="Open Global Search (Ctrl+K)"
+              aria-label="Open Command Palette (Ctrl+Alt+P or Ctrl+K)"
             >
               <Icon name="search" size={14} />
-              <span>Search…</span>
-              <kbd className="text-[10px] opacity-65">Ctrl K</kbd>
+              <span>Search or run command…</span>
+              <span className="topbar-kbd-group" aria-hidden="true">
+                <kbd>Ctrl</kbd>
+                <kbd>Alt</kbd>
+                <kbd>P</kbd>
+              </span>
             </button>
-            <span className="today-label"><span className="status-dot" /> All changes saved</span>
-            <div className="top-avatar">{userProfile?.name?.trim()?.[0]?.toUpperCase() || 'M'}</div>
+
+            <div className="topbar-theme-switcher" role="group" aria-label="Quick theme switcher">
+              {themeSwatches.map(swatch => (
+                <button
+                  key={swatch.id}
+                  type="button"
+                  className={`topbar-theme-dot${theme === swatch.id ? ' is-active' : ''}`}
+                  title={`${swatch.label} theme`}
+                  aria-label={`Switch to ${swatch.label} theme`}
+                  aria-pressed={theme === swatch.id}
+                  style={{ '--swatch-color': swatch.color }}
+                  onClick={() => saveSetting('theme', swatch.id)}
+                />
+              ))}
+            </div>
+
+            <span className={`today-label topbar-sync-pill is-${noteSaveState}`} title={syncLabel}>
+              <span className="status-dot" aria-hidden="true" />
+              <span className="topbar-sync-text">{syncLabel}</span>
+            </span>
+
+            {hasWindowControls && (
+              <div className="window-controls" role="group" aria-label="Window controls">
+                <button
+                  type="button"
+                  className="window-control-btn"
+                  title="Minimize"
+                  aria-label="Minimize window"
+                  onClick={() => void window.mydesk.windowControls.minimize()}
+                >
+                  <svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true">
+                    <path d="M2 6h8" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className="window-control-btn"
+                  title={windowMaximized ? 'Restore down' : 'Maximize'}
+                  aria-label={windowMaximized ? 'Restore window' : 'Maximize window'}
+                  onClick={() => void window.mydesk.windowControls.toggleMaximize()}
+                >
+                  {windowMaximized ? (
+                    <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                      <rect x="2" y="4" width="6" height="6" rx="1" stroke="currentColor" strokeWidth="1.15" />
+                      <path d="M4 4V2.8A.8.8 0 0 1 4.8 2H9.2A.8.8 0 0 1 10 2.8V7.2A.8.8 0 0 1 9.2 8H8" stroke="currentColor" strokeWidth="1.15" />
+                    </svg>
+                  ) : (
+                    <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                      <rect x="2" y="2" width="8" height="8" rx="1.2" stroke="currentColor" strokeWidth="1.2" />
+                    </svg>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="window-control-btn is-close"
+                  title={closeToTray ? 'Hide to tray' : 'Close'}
+                  aria-label={closeToTray ? 'Hide MyDesk to system tray' : 'Close window'}
+                  onClick={() => void window.mydesk.windowControls.hideToTray()}
+                >
+                  <svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true">
+                    <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
+                  </svg>
+                </button>
+              </div>
+            )}
           </div>
         </header>
-        <div className={`page-content ${activeView === 'Dashboard' ? 'page-content-dashboard' : ''}`}>
+        <div key={activeView} className={`page-content page-view-enter ${activeView === 'Dashboard' ? 'page-content-dashboard' : ''}`}>
           {taskStoreError && <div className="task-storage-error" role="alert">{taskStoreError}</div>}
           {reminderStoreError && <div className="task-storage-error" role="alert">{reminderStoreError}</div>}
           {notesError && <div className="task-storage-error" role="alert">{notesError}</div>}
@@ -1976,6 +2095,10 @@ function App() {
                 setActiveView('Notes')
               }}
               onCreateNote={createNote}
+              onOpenTimelineDate={date => {
+                setTimelineInitialDate(date)
+                setActiveView('Timeline')
+              }}
             />
           )}
 
@@ -2163,6 +2286,7 @@ function App() {
           localData={{ tasks, notes, reminders, alarms, events, alarmHistory }}
           onExecuteResult={executeSearchResult}
           onClose={() => setCommandPaletteOpen(false)}
+          shortcutLabel="Ctrl+Alt+P"
         />
       )}
       {(shouldShowOnboarding({ settingsReady, onboardingState, userProfile }) || onboardingReplayOpen) && (

@@ -1318,6 +1318,23 @@ registerIpcHandler('app:set-login-item-settings', (_event, openAtLogin) => {
   app.setLoginItemSettings({ openAtLogin, args: openAtLogin && shouldCloseToTray() ? ['--hidden'] : [] })
   return { openAtLogin: app.getLoginItemSettings().openAtLogin }
 })
+registerIpcHandler('window:minimize', () => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.minimize()
+})
+registerIpcHandler('window:toggle-maximize', () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return { maximized: false }
+  if (mainWindow.isMaximized()) mainWindow.unmaximize()
+  else mainWindow.maximize()
+  return { maximized: mainWindow.isMaximized() }
+})
+registerIpcHandler('window:is-maximized', () => ({
+  maximized: Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized()),
+}))
+registerIpcHandler('window:hide-to-tray', () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  if (tray && shouldCloseToTray()) mainWindow.hide()
+  else mainWindow.close()
+})
 registerIpcHandler('wellbeing:summary', (_event, dateKey) => {
   return wellbeingStore.summary(dateKey)
 })
@@ -1737,20 +1754,20 @@ function dateStamp(date = new Date()) {
   return `${year}-${month}-${day}`
 }
 
+const themeBackgroundColors = {
+  warm: '#f7f7f4',
+  calm: '#f4f3ef',
+  dark: '#181e1f',
+  ocean: '#eef5f7',
+  forest: '#f0f4ed',
+}
+
 function updateTitleBarTheme(theme, window = mainWindow) {
-  const symbolColors = {
-    warm: '#64748b',
-    calm: '#4d6b61',
-    dark: '#e2e8f0',
-    ocean: '#42677f',
-    forest: '#47694e',
+  if (!window || window.isDestroyed()) return
+  const bg = themeBackgroundColors[theme] || themeBackgroundColors.warm
+  if (typeof window.setBackgroundColor === 'function') {
+    window.setBackgroundColor(bg)
   }
-  if (!window || window.isDestroyed() || typeof window.setTitleBarOverlay !== 'function') return
-  window.setTitleBarOverlay({
-    color: '#00000000',
-    symbolColor: symbolColors[theme] || symbolColors.warm,
-    height: 38,
-  })
 }
 
 function hideQuickCaptureWindow() {
@@ -1875,8 +1892,8 @@ function hideGlobalSearchWindow() {
 function showGlobalSearchWindow() {
   if (!globalSearchWindow || globalSearchWindow.isDestroyed()) {
     const { x, y, width, height } = screen.getPrimaryDisplay().workArea
-    const winWidth = Math.min(640, Math.max(420, width - 48))
-    const winHeight = Math.min(520, Math.max(360, height - 100))
+    const winWidth = Math.min(860, Math.max(460, width - 48))
+    const winHeight = Math.min(560, Math.max(380, height - 100))
     globalSearchWindow = new BrowserWindow({
       title: 'MyDesk Search',
       width: winWidth,
@@ -1984,12 +2001,10 @@ function createWindow() {
     minWidth: 900,
     minHeight: 600,
     show: false,
+    frame: false,
     titleBarStyle: 'hidden',
-    titleBarOverlay: {
-      color: '#00000000',
-      symbolColor: '#64748b',
-      height: 38,
-    },
+    hasShadow: true,
+    backgroundColor: themeBackgroundColors[settingsStore?.load().theme] || themeBackgroundColors.warm,
 
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -2051,6 +2066,16 @@ function createWindow() {
     }
     app.isQuitting = true
     app.quit()
+  })
+  mainWindow.on('maximize', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('window:maximized-changed', true)
+    }
+  })
+  mainWindow.on('unmaximize', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('window:maximized-changed', false)
+    }
   })
   mainWindow.on('closed', () => {
     mainWindow = null

@@ -41,6 +41,35 @@ function saveRecentSearch(query) {
   }
 }
 
+function splitShortcutKeys(shortcut) {
+  return String(shortcut || '')
+    .replaceAll('Control', 'Ctrl')
+    .replaceAll('Super', 'Win')
+    .split(/\s*\+\s*/)
+    .filter(Boolean)
+}
+
+function Keycaps({ shortcut, className = '' }) {
+  const keys = splitShortcutKeys(shortcut)
+  if (!keys.length) return null
+  return (
+    <span className={`palette-keycaps ${className}`}>
+      {keys.map((key, idx) => (
+        <kbd key={`${key}-${idx}`}>{key}</kbd>
+      ))}
+    </span>
+  )
+}
+
+function stripMarkdownPreview(value) {
+  return String(value || '')
+    .replace(/```[\s\S]*?```/g, '[code block]')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/(\*\*|__|\*|_|`)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .trim()
+}
+
 function HighlightedText({ text, query }) {
   const content = String(text || '')
   const needle = String(query || '').trim()
@@ -51,12 +80,80 @@ function HighlightedText({ text, query }) {
   return (
     <>
       {content.slice(0, idx)}
-      <mark className="rounded px-0.5 bg-[#ed8c69]/25 text-inherit font-semibold">
+      <mark className="palette-mark">
         {content.slice(idx, idx + needle.length)}
       </mark>
       {content.slice(idx + needle.length)}
     </>
   )
+}
+
+function resolvePreview(item, localData) {
+  if (!item) return null
+  if (item.preview) return item.preview
+
+  if (item.category === 'tasks' && Array.isArray(localData?.tasks)) {
+    const match = localData.tasks.find(task => task.title === item.title)
+    if (match) {
+      return {
+        type: 'Task',
+        title: match.title || item.title,
+        status: match.done || match.status === 'completed' ? 'Completed' : (match.status || 'Pending'),
+        meta: [
+          match.priority ? `${match.priority} priority` : '',
+          match.dueDate ? `Due ${match.dueDate}` : '',
+          match.category || '',
+          match.goal ? `Goal: ${match.goal}` : '',
+        ].filter(Boolean),
+        body: match.description || match.notes || item.subtitle || '',
+        subtasks: Array.isArray(match.subtasks) ? match.subtasks.slice(0, 6) : [],
+        tags: Array.isArray(match.tags) ? match.tags : [],
+      }
+    }
+  }
+
+  if (item.category === 'notes' && Array.isArray(localData?.notes)) {
+    const match = localData.notes.find(note => note.id === item.action?.id || note.title === item.title)
+    if (match) {
+      return {
+        type: 'Note',
+        title: match.title || item.title,
+        status: match.archived ? 'Archived' : (match.pinned ? 'Pinned' : ''),
+        meta: [
+          match.category || '',
+          match.updatedAt ? `Updated ${String(match.updatedAt).slice(0, 10)}` : '',
+        ].filter(Boolean),
+        body: String(match.body || '').slice(0, 560),
+        tags: Array.isArray(match.tags) ? match.tags : [],
+      }
+    }
+  }
+
+  if (item.category === 'events' && Array.isArray(localData?.events)) {
+    const match = localData.events.find(event => event.title === item.title)
+    if (match) {
+      return {
+        type: 'Event',
+        title: match.title || item.title,
+        status: match.category || 'Event',
+        meta: [
+          match.date || '',
+          match.startTime && match.endTime ? `${match.startTime}–${match.endTime}` : (match.startTime || 'All day'),
+          match.repeat && match.repeat !== 'none' ? `Repeats ${match.repeat}` : '',
+        ].filter(Boolean),
+        body: match.notes || item.subtitle || '',
+      }
+    }
+  }
+
+  return {
+    type: item.badge || item.groupLabel || 'Item',
+    title: item.title,
+    status: item.category === 'command' || item.category === 'intent' ? 'Command' : '',
+    meta: [item.groupLabel].filter(Boolean),
+    body: item.subtitle || '',
+    shortcut: item.shortcut || '',
+  }
 }
 
 export default function GlobalSearchPalette({
@@ -66,7 +163,7 @@ export default function GlobalSearchPalette({
   onExecuteResult,
   onClose,
   embedded = false,
-  shortcutLabel = '',
+  shortcutLabel = 'Ctrl+Alt+P',
   focusSignal = 0,
 }) {
   const [query, setQuery] = useState('')
@@ -118,12 +215,14 @@ export default function GlobalSearchPalette({
     }
 
     if (!trimmed) {
-      executeSearch()
+      void executeSearch()
       return () => { active = false }
     }
 
-    setLoading(true)
-    const timer = window.setTimeout(executeSearch, 120)
+    const timer = window.setTimeout(() => {
+      if (active) setLoading(true)
+      void executeSearch()
+    }, 100)
     return () => {
       active = false
       window.clearTimeout(timer)
@@ -152,6 +251,15 @@ export default function GlobalSearchPalette({
         title: parsedIntent.label,
         subtitle: parsedIntent.description,
         badge: cmd.category,
+        shortcut: cmd.shortcut || '',
+        preview: {
+          type: 'Quick Action',
+          title: parsedIntent.label,
+          status: cmd.category,
+          meta: ['Instant command'],
+          body: parsedIntent.description,
+          shortcut: cmd.shortcut || '',
+        },
         run: () => {
           saveRecentSearch(trimmed)
           cmd.execute(parsedIntent.params)
@@ -164,11 +272,20 @@ export default function GlobalSearchPalette({
       if (parsedIntent && cmd.id === parsedIntent.commandId && trimmed) continue
       items.push({
         key: `cmd-${cmd.id}`,
-        groupLabel: trimmed ? 'Commands' : 'Suggested actions',
+        groupLabel: 'Commands',
         category: 'command',
         title: cmd.name,
         subtitle: cmd.description,
         badge: cmd.category,
+        shortcut: cmd.shortcut || '',
+        preview: {
+          type: 'Command',
+          title: cmd.name,
+          status: cmd.category,
+          meta: cmd.aliases?.length ? [`Also: ${cmd.aliases.slice(0, 2).join(', ')}`] : [],
+          body: cmd.description,
+          shortcut: cmd.shortcut || '',
+        },
         run: () => {
           if (trimmed) saveRecentSearch(trimmed)
           cmd.execute({})
@@ -195,11 +312,13 @@ export default function GlobalSearchPalette({
       for (const item of searchResult.recentItems) {
         items.push({
           key: item.key,
-          groupLabel: 'Recent items',
+          groupLabel: item.category === 'tasks' ? 'Tasks' : item.category === 'notes' ? 'Notes' : 'Recent items',
           category: item.category,
           title: item.title,
           subtitle: item.subtitle,
           badge: item.badge,
+          action: item.action,
+          preview: item.preview,
           run: () => {
             onExecuteResult(item.action)
             onClose()
@@ -218,6 +337,8 @@ export default function GlobalSearchPalette({
             title: item.title,
             subtitle: item.subtitle,
             badge: item.badge,
+            action: item.action,
+            preview: item.preview,
             run: () => {
               saveRecentSearch(trimmed)
               onExecuteResult(item.action)
@@ -231,20 +352,20 @@ export default function GlobalSearchPalette({
     return items
   }, [query, parsedIntent, commandById, matchedCommands, recentSearches, searchResult, onExecuteResult, onClose])
 
-  useEffect(() => {
-    setActiveIndex(0)
-  }, [query, searchResult.totalCount])
+  const clampedIndex = flatItems.length ? Math.min(activeIndex, flatItems.length - 1) : 0
+  const activeItem = flatItems[clampedIndex] || null
+  const activePreview = useMemo(() => resolvePreview(activeItem, localData), [activeItem, localData])
 
   useEffect(() => {
     activeItemRef.current?.scrollIntoView({ block: 'nearest' })
-  }, [activeIndex])
+  }, [clampedIndex])
 
   const groupedSections = useMemo(() => {
     const sections = []
     for (let index = 0; index < flatItems.length; index += 1) {
       const item = flatItems[index]
-      let section = sections[sections.length - 1]
-      if (!section || section.label !== item.groupLabel) {
+      let section = sections.find(existing => existing.label === item.groupLabel)
+      if (!section) {
         section = { label: item.groupLabel, items: [] }
         sections.push(section)
       }
@@ -252,6 +373,11 @@ export default function GlobalSearchPalette({
     }
     return sections
   }, [flatItems])
+
+  function handleQueryChange(nextQuery) {
+    setQuery(nextQuery)
+    setActiveIndex(0)
+  }
 
   function handleKeyDown(event) {
     if (event.key === 'Escape') {
@@ -277,84 +403,95 @@ export default function GlobalSearchPalette({
       if (flatItems.length) setActiveIndex(current => (current - 1 + flatItems.length) % flatItems.length)
       return
     }
-    if (event.key === 'Enter' && flatItems[activeIndex]) {
+    if (event.key === 'Home' && flatItems.length && document.activeElement !== inputRef.current) {
       event.preventDefault()
-      flatItems[activeIndex].run()
+      setActiveIndex(0)
+      return
+    }
+    if (event.key === 'End' && flatItems.length && document.activeElement !== inputRef.current) {
+      event.preventDefault()
+      setActiveIndex(flatItems.length - 1)
+      return
+    }
+    if (event.key === 'Enter' && activeItem) {
+      event.preventDefault()
+      activeItem.run()
       setRecentSearches(readRecentSearches())
     }
   }
 
   const categoryErrors = Object.entries(searchResult.categoryErrors || {})
+  const subtasksDone = activePreview?.subtasks?.filter(sub => sub.done).length || 0
 
   const dialog = (
     <section
-      className={`command-palette ${embedded ? 'command-palette-embedded' : ''}`}
+      className={`command-palette palette-v2 ${embedded ? 'command-palette-embedded' : ''}`}
       role="dialog"
       aria-modal={embedded ? undefined : 'true'}
       aria-labelledby="global-search-title"
       onKeyDown={handleKeyDown}
     >
-      <div className="flex items-center justify-between px-5 pt-4 pb-2.5">
-        <h2 id="global-search-title" className="m-0 text-xs font-semibold tracking-wider uppercase opacity-70">
-          Global Search &amp; Commands
-        </h2>
-        <div className="flex items-center gap-2">
+      <div className="palette-header">
+        <div className="palette-header-left">
+          <h2 id="global-search-title">Command Palette</h2>
           {searchResult.dateQuery && (
-            <span className="text-[11px] opacity-70">Date filter: {searchResult.dateQuery}</span>
+            <span className="palette-date-hint">Date: {searchResult.dateQuery}</span>
           )}
-          {shortcutLabel && (
-            <kbd className="text-[10px] px-1.5 py-0.5 rounded border border-[var(--studio-border)] opacity-75">
-              {shortcutLabel}
-            </kbd>
-          )}
+        </div>
+        <div className="palette-header-right">
+          {shortcutLabel && <Keycaps shortcut={shortcutLabel} />}
+          <button type="button" className="palette-close-btn" onClick={onClose} aria-label="Close command palette">
+            <kbd>Esc</kbd>
+          </button>
         </div>
       </div>
 
-        <label className="mx-3.5 mb-2 flex items-center gap-2.5 px-3 rounded-xl border border-[var(--studio-border)] bg-[var(--studio-soft)]">
-          <Icon name="search" size={17} />
-          <input
-            ref={inputRef}
-            className="w-full h-11 bg-transparent border-0 outline-0 text-sm"
-            value={query}
-            onChange={event => setQuery(event.target.value)}
-            placeholder="Search tasks, notes, dates, or type a command…"
-            aria-label="Global search and commands"
-          />
-          {query && (
-            <button
-              type="button"
-              className="text-xs opacity-60 hover:opacity-100 px-1.5 py-0.5 rounded"
-              onClick={() => {
-                setQuery('')
-                inputRef.current?.focus()
-              }}
-              aria-label="Clear search"
-            >
-              Clear
-            </button>
-          )}
-        </label>
-
-        {searchError && (
-          <p className="mx-4 mb-2 text-xs text-red-500" role="alert">{searchError}</p>
+      <label className="palette-search-bar">
+        <Icon name="search" size={16} />
+        <input
+          ref={inputRef}
+          value={query}
+          onChange={event => handleQueryChange(event.target.value)}
+          placeholder="Search tasks, notes, events, or type a command…"
+          aria-label="Global search and commands"
+        />
+        {query && (
+          <button
+            type="button"
+            className="palette-clear-btn"
+            onClick={() => {
+              handleQueryChange('')
+              inputRef.current?.focus()
+            }}
+            aria-label="Clear search"
+          >
+            Clear
+          </button>
         )}
+      </label>
 
-        {categoryErrors.length > 0 && (
-          <div className="mx-4 mb-2 text-xs text-amber-600" role="status">
-            {categoryErrors.map(([key, msg]) => (
-              <div key={key}>{msg}</div>
-            ))}
-          </div>
-        )}
+      {searchError && (
+        <p className="palette-error" role="alert">{searchError}</p>
+      )}
 
-        <div className="command-palette-results" role="listbox" aria-label="Search results">
+      {categoryErrors.length > 0 && (
+        <div className="palette-warn" role="status">
+          {categoryErrors.map(([key, msg]) => (
+            <div key={key}>{msg}</div>
+          ))}
+        </div>
+      )}
+
+      <div className="palette-split">
+        <div className="command-palette-results palette-list-pane" role="listbox" aria-label="Search results">
           {groupedSections.map(section => (
-            <div key={section.label} className="mb-2 last:mb-0">
-              <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider opacity-55">
-                {section.label}
+            <div key={section.label} className="palette-group">
+              <div className="palette-group-label">
+                <span>{section.label}</span>
+                <small>{section.items.length}</small>
               </div>
               {section.items.map(item => {
-                const selected = item.index === activeIndex
+                const selected = item.index === clampedIndex
                 return (
                   <button
                     key={item.key}
@@ -362,33 +499,31 @@ export default function GlobalSearchPalette({
                     type="button"
                     role="option"
                     aria-selected={selected}
-                    className={`w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-lg text-left transition-colors ${selected ? 'command-palette-first' : ''}`}
+                    className={`palette-row${selected ? ' command-palette-first is-selected' : ''}`}
                     onMouseEnter={() => setActiveIndex(item.index)}
                     onClick={() => {
                       item.run()
                       setRecentSearches(readRecentSearches())
                     }}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="shrink-0 opacity-70">
-                        <Icon name={CATEGORY_ICONS[item.category] || 'search'} size={15} />
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-[13px] font-medium truncate">
-                          <HighlightedText text={item.title} query={query} />
-                        </div>
-                        {item.subtitle && (
-                          <div className="text-[11px] opacity-65 truncate">
-                            <HighlightedText text={item.subtitle} query={query} />
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                    {item.badge && (
-                      <span className="shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 opacity-80">
-                        {item.badge}
-                      </span>
-                    )}
+                    <span className="palette-row-icon">
+                      <Icon name={CATEGORY_ICONS[item.category] || 'search'} size={15} />
+                    </span>
+                    <span className="palette-row-copy">
+                      <strong>
+                        <HighlightedText text={item.title} query={query} />
+                      </strong>
+                      {item.subtitle && (
+                        <small>
+                          <HighlightedText text={item.subtitle} query={query} />
+                        </small>
+                      )}
+                    </span>
+                    {item.shortcut ? (
+                      <Keycaps shortcut={item.shortcut} className="palette-row-keys" />
+                    ) : item.badge ? (
+                      <span className="palette-row-badge">{item.badge}</span>
+                    ) : null}
                   </button>
                 )
               })}
@@ -396,28 +531,112 @@ export default function GlobalSearchPalette({
           ))}
 
           {loading && query.trim() && (
-            <p className="px-3 py-4 text-xs opacity-60 text-center">Searching…</p>
+            <div className="palette-skeleton" aria-label="Searching">
+              <div className="skeleton-shimmer" />
+              <div className="skeleton-shimmer" />
+              <div className="skeleton-shimmer" />
+            </div>
           )}
 
           {!loading && query.trim() && flatItems.length === 0 && (
-            <div className="px-4 py-8 text-center">
-              <p className="text-sm font-medium">No matches for “{query.trim()}”</p>
-              <p className="text-xs opacity-65 mt-1">
-                Try a different keyword, a date like “December 15”, or a command like “Create task”.
-              </p>
+            <div className="palette-empty">
+              <p>No matches for “{query.trim()}”</p>
+              <span>Try a keyword, a date like “December 15”, or “Start focus”.</span>
             </div>
           )}
         </div>
 
-        <footer className="flex items-center justify-between px-4 py-2.5 border-t border-[var(--studio-border)] text-[11px] opacity-70">
-          <div className="flex items-center gap-3">
-            <span><kbd>↑↓</kbd> Navigate</span>
-            <span><kbd>↵</kbd> Open</span>
-            <span><kbd>Ctrl+A</kbd> Select</span>
-          </div>
-          <button type="button" onClick={onClose} className="hover:opacity-100">
-            <kbd>Esc</kbd>
-          </button>
+        <aside className="palette-preview-pane" aria-label="Selected item preview">
+          {activePreview ? (
+            <div key={activeItem?.key || 'preview'} className="palette-preview-card">
+              <div className="palette-preview-kicker">
+                <span className="palette-preview-icon">
+                  <Icon name={CATEGORY_ICONS[activeItem?.category] || 'spark'} size={14} />
+                </span>
+                <span>{activePreview.type}</span>
+                {activePreview.status && activePreview.status !== activePreview.type && (
+                  <>
+                    <i aria-hidden="true">·</i>
+                    <span>{activePreview.status}</span>
+                  </>
+                )}
+              </div>
+
+              <h3>{activePreview.title}</h3>
+
+              {activePreview.meta?.length > 0 && (
+                <div className="palette-preview-meta">
+                  {activePreview.meta.map((entry, idx) => (
+                    <span key={`${entry}-${idx}`}>{entry}</span>
+                  ))}
+                </div>
+              )}
+
+              {activePreview.body ? (
+                <p className="palette-preview-body">
+                  {stripMarkdownPreview(activePreview.body)}
+                </p>
+              ) : (
+                <p className="palette-preview-body is-muted">
+                  No additional details recorded yet.
+                </p>
+              )}
+
+              {activePreview.subtasks?.length > 0 && (
+                <div className="palette-preview-subtasks">
+                  <header>
+                    <span>Subtasks</span>
+                    <small>{subtasksDone}/{activePreview.subtasks.length}</small>
+                  </header>
+                  <ul>
+                    {activePreview.subtasks.map(sub => (
+                      <li key={sub.id || sub.title} className={sub.done ? 'is-done' : undefined}>
+                        <i aria-hidden="true">{sub.done ? '✓' : '○'}</i>
+                        <span>{sub.title}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {activePreview.tags?.length > 0 && (
+                <div className="palette-preview-tags">
+                  {activePreview.tags.map(tag => (
+                    <span key={tag}>#{tag}</span>
+                  ))}
+                </div>
+              )}
+
+              <div className="palette-preview-cta">
+                <button
+                  type="button"
+                  onClick={() => {
+                    activeItem?.run()
+                    setRecentSearches(readRecentSearches())
+                  }}
+                >
+                  <span>{activeItem?.category === 'command' || activeItem?.category === 'intent' ? 'Run command' : 'Open item'}</span>
+                  <kbd>↵</kbd>
+                </button>
+                {activePreview.shortcut && <Keycaps shortcut={activePreview.shortcut} />}
+              </div>
+            </div>
+          ) : (
+            <div className="palette-preview-empty">
+              <Icon name="search" size={20} />
+              <p>Select a command or item to preview its details before opening.</p>
+            </div>
+          )}
+        </aside>
+      </div>
+
+      <footer className="palette-footer">
+        <div className="palette-footer-hints">
+          <span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>
+          <span><kbd>↵</kbd> Open</span>
+          <span><kbd>Ctrl</kbd><kbd>A</kbd> Select all</span>
+        </div>
+        <span>Press <kbd>Esc</kbd> to dismiss</span>
       </footer>
     </section>
   )

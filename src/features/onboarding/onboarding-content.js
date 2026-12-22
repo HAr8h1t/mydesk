@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.1.4'
+export const APP_VERSION = '1.1.5'
 export const ONBOARDING_VERSION = 1
 export const PROJECT_ATTRIBUTION = 'Made by Harshit Dandhare'
 

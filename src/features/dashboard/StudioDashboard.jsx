@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import MomentumHeatmap from '../../components/MomentumHeatmap.jsx'
 
 const quotes = [
   'Work in silence. Let success make the noise.',
@@ -35,6 +36,7 @@ export default function StudioDashboard({
   notes,
   events,
   activeFocus,
+  focusRevision = 0,
   wellbeingSummary,
   focusSecondsToday,
   wellbeingError,
@@ -44,6 +46,7 @@ export default function StudioDashboard({
   onStartFocus,
   onFinishFocus,
   userProfile,
+  onOpenTimelineDate,
 }) {
   const [now, setNow] = useState(() => new Date())
   const [focusPreset, setFocusPreset] = useState(25)
@@ -61,6 +64,27 @@ export default function StudioDashboard({
   const [quoteEditorOpen, setQuoteEditorOpen] = useState(false)
   const [quoteDraft, setQuoteDraft] = useState('')
   const [quoteSaveError, setQuoteSaveError] = useState('')
+  const [completingTaskIds, setCompletingTaskIds] = useState([])
+  const completeTimersRef = useRef(new Map())
+
+  useEffect(() => {
+    const timers = completeTimersRef.current
+    return () => {
+      for (const timer of timers.values()) window.clearTimeout(timer)
+      timers.clear()
+    }
+  }, [])
+
+  function handleAnimatedToggleTask(taskId) {
+    if (completeTimersRef.current.has(taskId)) return
+    setCompletingTaskIds(current => [...current, taskId])
+    const timer = window.setTimeout(() => {
+      completeTimersRef.current.delete(taskId)
+      onToggleTask(taskId)
+      setCompletingTaskIds(current => current.filter(id => id !== taskId))
+    }, 260)
+    completeTimersRef.current.set(taskId, timer)
+  }
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 1000)
@@ -287,21 +311,25 @@ export default function StudioDashboard({
             </header>
             {priorities.length ? (
               <div className="premium-priority-list">
-                {priorities.map(task => (
-                  <article key={task.id}>
-                    <button
-                      type="button"
-                      className={`premium-task-check ${taskCompleted(task, today) ? 'checked' : ''}`}
-                      aria-label={`${taskCompleted(task, today) ? 'Reopen' : 'Complete'} ${task.title}`}
-                      onClick={() => onToggleTask(task.id)}
-                    />
-                    <div>
-                      <strong>{task.title}</strong>
-                      <span>{task.priority || 'Medium'} priority</span>
-                    </div>
-                    {task.mustWin && <b aria-label="Must-win task">Must-win</b>}
-                  </article>
-                ))}
+                {priorities.map(task => {
+                  const isCompleting = completingTaskIds.includes(task.id)
+                  const isChecked = isCompleting || taskCompleted(task, today)
+                  return (
+                    <article key={task.id} className={isCompleting ? 'is-completing' : undefined}>
+                      <button
+                        type="button"
+                        className={`premium-task-check ${isChecked ? 'checked' : ''}`}
+                        aria-label={`${taskCompleted(task, today) ? 'Reopen' : 'Complete'} ${task.title}`}
+                        onClick={() => handleAnimatedToggleTask(task.id)}
+                      />
+                      <div>
+                        <strong>{task.title}</strong>
+                        <span>{task.priority || 'Medium'} priority</span>
+                      </div>
+                      {task.mustWin && <b aria-label="Must-win task">Must-win</b>}
+                    </article>
+                  )
+                })}
               </div>
             ) : (
               <div className="premium-empty">
@@ -347,6 +375,12 @@ export default function StudioDashboard({
             </header>
             {wellbeingError ? (
               <p className="premium-error" role="alert">{wellbeingError}</p>
+            ) : !wellbeingSummary && window.mydesk?.wellbeing ? (
+              <div className="wellbeing-card-skeleton" aria-label="Loading screen time">
+                <div className="skeleton-shimmer skeleton-line-lg" />
+                <div className="skeleton-shimmer skeleton-line-bar" />
+                <div className="skeleton-shimmer skeleton-line-sm" />
+              </div>
             ) : (
               <>
                 <div className="premium-screen-total">
@@ -446,6 +480,14 @@ export default function StudioDashboard({
           </section>
         </aside>
       </div>
+
+      <MomentumHeatmap
+        tasks={tasks}
+        wellbeingSummary={wellbeingSummary}
+        focusSecondsToday={focusSecondsToday}
+        focusRevision={focusRevision}
+        onSelectDate={date => onOpenTimelineDate?.(date)}
+      />
     </div>
   )
 }

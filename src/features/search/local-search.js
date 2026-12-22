@@ -49,6 +49,19 @@ export function runLocalSearch(rawQuery, data, limit = DEFAULT_LIMIT) {
         subtitle: task.dueDate ? `Due ${task.dueDate}` : (task.category || 'Task'),
         badge: task.done || task.status === 'completed' ? 'Completed' : (task.priority || ''),
         action: { type: 'open-task', query: task.title || '' },
+        preview: {
+          type: 'Task',
+          title: task.title || 'Untitled task',
+          status: task.done || task.status === 'completed' ? 'Completed' : (task.status || 'Pending'),
+          meta: [
+            task.priority ? `${task.priority} priority` : '',
+            task.dueDate ? `Due ${task.dueDate}` : '',
+            task.category || '',
+            task.goal ? `Goal: ${task.goal}` : '',
+          ].filter(Boolean),
+          body: task.description || task.notes || '',
+          subtasks: Array.isArray(task.subtasks) ? task.subtasks.slice(0, 6) : [],
+        },
       })),
       ...notes.filter(note => !note.archived).slice(0, 3).map(note => ({
         key: `recent-note-${note.id}`,
@@ -57,6 +70,14 @@ export function runLocalSearch(rawQuery, data, limit = DEFAULT_LIMIT) {
         subtitle: note.category || String(note.updatedAt || '').slice(0, 10),
         badge: 'Note',
         action: { type: 'open-note', id: note.id },
+        preview: {
+          type: 'Note',
+          title: note.title || 'Untitled note',
+          status: note.pinned ? 'Pinned' : '',
+          meta: [note.category || '', note.updatedAt ? `Updated ${String(note.updatedAt).slice(0, 10)}` : ''].filter(Boolean),
+          body: String(note.body || '').slice(0, 520),
+          tags: Array.isArray(note.tags) ? note.tags : [],
+        },
       })),
     ]
     return { query: '', groups: [], totalCount: 0, categoryErrors: {}, recentItems, dateQuery: null }
@@ -87,6 +108,21 @@ export function runLocalSearch(rawQuery, data, limit = DEFAULT_LIMIT) {
         badge: status,
         score: scoreMatch(q, task.title, secondary, isDateMatch),
         action: { type: 'open-task', query: task.title || '', status },
+        preview: {
+          type: 'Task',
+          title: task.title || 'Untitled task',
+          status,
+          meta: [
+            task.priority ? `${task.priority} priority` : '',
+            task.dueDate ? `Due ${task.dueDate}` : '',
+            task.startDate ? `Start ${task.startDate}` : '',
+            task.category || '',
+            task.goal ? `Goal: ${task.goal}` : '',
+          ].filter(Boolean),
+          body: task.description || task.notes || '',
+          subtasks: Array.isArray(task.subtasks) ? task.subtasks.slice(0, 6) : [],
+          tags: Array.isArray(task.tags) ? task.tags : [],
+        },
       }
     }))
   } catch (error) {
@@ -127,6 +163,17 @@ export function runLocalSearch(rawQuery, data, limit = DEFAULT_LIMIT) {
         badge: note.archived ? 'Archived' : (note.pinned ? 'Pinned' : (note.category || 'Note')),
         score: scoreMatch(q, note.title, secondary, isDateMatch),
         action: { type: 'open-note', id: note.id },
+        preview: {
+          type: 'Note',
+          title: note.title || 'Untitled note',
+          status: note.archived ? 'Archived' : (note.pinned ? 'Pinned' : ''),
+          meta: [
+            note.category || '',
+            note.updatedAt ? `Updated ${String(note.updatedAt).slice(0, 10)}` : '',
+          ].filter(Boolean),
+          body: String(note.body || '').slice(0, 520),
+          tags: Array.isArray(note.tags) ? note.tags : [],
+        },
       }
     }))
   } catch (error) {
@@ -181,6 +228,17 @@ export function runLocalSearch(rawQuery, data, limit = DEFAULT_LIMIT) {
         badge: event.category || 'Event',
         score: scoreMatch(q, event.title, secondary, isDateMatch),
         action: { type: 'open-timeline', date: event.date || '' },
+        preview: {
+          type: 'Event',
+          title: event.title || 'Untitled event',
+          status: event.category || 'Event',
+          meta: [
+            event.date || '',
+            event.startTime && event.endTime ? `${event.startTime}–${event.endTime}` : (event.startTime || 'All day'),
+            event.repeat && event.repeat !== 'none' ? `Repeats ${event.repeat}` : '',
+          ].filter(Boolean),
+          body: event.notes || '',
+        },
       }
     }))
   } catch (error) {

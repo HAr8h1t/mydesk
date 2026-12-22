@@ -84,6 +84,17 @@ contextBridge.exposeInMainWorld('mydesk', {
       return () => ipcRenderer.removeListener('app:shortcut-status', listener)
     },
   },
+  windowControls: {
+    minimize: () => ipcRenderer.invoke('window:minimize'),
+    toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),
+    hideToTray: () => ipcRenderer.invoke('window:hide-to-tray'),
+    isMaximized: () => ipcRenderer.invoke('window:is-maximized'),
+    onMaximizedChanged: callback => {
+      const listener = (_event, maximized) => callback(Boolean(maximized))
+      ipcRenderer.on('window:maximized-changed', listener)
+      return () => ipcRenderer.removeListener('window:maximized-changed', listener)
+    },
+  },
   tasks: {
     load: () => ipcRenderer.invoke('tasks:list'),
     save: tasks => ipcRenderer.invoke('tasks:save', tasks),
