@@ -4,7 +4,7 @@ const fs = require('node:fs/promises')
 const fsConstants = require('node:fs').constants
 const { randomUUID } = require('node:crypto')
 const path = require('node:path')
-const { WellbeingStore } = require('./wellbeing-store.cjs')
+const { WellbeingStore, HEARTBEAT_SECONDS } = require('./wellbeing-store.cjs')
 const { TaskStore } = require('./task-store.cjs')
 const { ReminderStore } = require('./reminder-store.cjs')
 const { ReminderScheduler } = require('./reminder-scheduler.cjs')
@@ -47,10 +47,14 @@ let focusTimerWindow
 let focusTimerReady = false
 let tray
 let databasePath
+let wellbeingDatabasePath
 let wellbeingStore
 let foregroundProcess
 let foregroundWindow
+let foregroundRestartTimer
 let wellbeingInterval
+let powerListenersAttached = false
+let systemInactive = false
 let quickCaptureHideTimer
 let quickCaptureBlurTimer
 let globalSearchHideTimer
@@ -128,7 +132,8 @@ function waitForPendingDatabaseOperations() {
 }
 
 async function openStores() {
-  wellbeingStore = new WellbeingStore(databasePath)
+  wellbeingStore = new WellbeingStore(wellbeingDatabasePath)
+  wellbeingStore.migrateFromLegacyDatabase(databasePath)
   syncStore = new SyncStore(databasePath)
   taskStore = new TaskStore(databasePath)
   reminderStore = new ReminderStore(databasePath)
@@ -204,14 +209,11 @@ function startSchedulers() {
 }
 
 function closeStores() {
-  clearInterval(wellbeingInterval)
-  wellbeingInterval = undefined
+  stopWellbeingTracking()
   clearTimeout(quickCaptureHideTimer)
   clearTimeout(quickCaptureBlurTimer)
   clearTimeout(globalSearchHideTimer)
   clearTimeout(globalSearchBlurTimer)
-  foregroundProcess?.kill()
-  foregroundProcess = undefined
   tray?.destroy()
   tray = undefined
   reminderScheduler?.stop()
@@ -260,12 +262,18 @@ function startForegroundWindowHelper() {
         if ($process) {
           $title = New-Object System.Text.StringBuilder 512
           [void][MyDeskForegroundWindow]::GetWindowText($handle, $title, $title.Capacity)
-          $appName = $title.ToString().Trim() -replace '[\\x00-\\x1F]', ''
+          $windowTitle = $title.ToString().Trim() -replace '[\\x00-\\x1F]', ''
+          $appName = if ($process.MainWindowTitle) { $process.MainWindowTitle.Trim() -replace '[\\x00-\\x1F]', '' } else { $windowTitle }
           if (-not $appName) { $appName = $process.ProcessName }
-          [pscustomobject]@{ processName = "$($process.ProcessName).exe"; appName = $appName.Substring(0, [Math]::Min(180, $appName.Length)) } | ConvertTo-Json -Compress
+          if (-not $windowTitle) { $windowTitle = $appName }
+          [pscustomobject]@{
+            processName = "$($process.ProcessName).exe"
+            appName = $appName.Substring(0, [Math]::Min(180, $appName.Length))
+            windowTitle = $windowTitle.Substring(0, [Math]::Min(240, $windowTitle.Length))
+          } | ConvertTo-Json -Compress
         }
       }
-      Start-Sleep -Seconds 1
+      Start-Sleep -Seconds 2
     }
   `
   try {
@@ -283,7 +291,11 @@ function startForegroundWindowHelper() {
         try {
           const current = JSON.parse(line)
           if (typeof current.processName === 'string' && typeof current.appName === 'string') {
-            foregroundWindow = current
+            foregroundWindow = {
+              processName: current.processName,
+              appName: current.appName,
+              windowTitle: typeof current.windowTitle === 'string' ? current.windowTitle : current.appName,
+            }
           }
         } catch (error) {
           console.warn('Unable to parse the foreground-window helper response.', error)
@@ -294,10 +306,15 @@ function startForegroundWindowHelper() {
       console.error('The foreground-window helper could not be started.', error)
     })
     foregroundProcess.on('exit', (code, signal) => {
-      if (foregroundProcess && !app.isQuitting) {
-        console.error(`The foreground-window helper exited (${code ?? signal ?? 'unknown'}).`)
-      }
       foregroundProcess = undefined
+      if (trackingEnabled && wellbeingInterval && !app.isQuitting) {
+        console.error(`The foreground-window helper exited (${code ?? signal ?? 'unknown'}). Restarting in 5s…`)
+        clearTimeout(foregroundRestartTimer)
+        foregroundRestartTimer = setTimeout(() => {
+          foregroundRestartTimer = undefined
+          if (trackingEnabled && wellbeingInterval && !app.isQuitting) startForegroundWindowHelper()
+        }, 5000)
+      }
     })
   } catch (error) {
     console.error('The foreground-window helper could not be started.', error)
@@ -442,7 +459,7 @@ function refreshTrayMenu() {
   items.push(
     { type: 'separator' },
     {
-      label: 'Quit MyDesk',
+      label: 'Quit Completely',
       click: () => {
         app.isQuitting = true
         app.quit()
@@ -452,23 +469,58 @@ function refreshTrayMenu() {
   tray.setContextMenu(Menu.buildFromTemplate(items))
 }
 
+function handleSystemInactive() {
+  systemInactive = true
+  lastTrackedProcess = undefined
+  focusShieldCandidate = undefined
+}
+
+function handleSystemActive() {
+  systemInactive = false
+  lastTrackedProcess = undefined
+  focusShieldCandidate = undefined
+}
+
+function attachPowerListeners() {
+  if (powerListenersAttached) return
+  powerListenersAttached = true
+  powerMonitor.on('suspend', handleSystemInactive)
+  powerMonitor.on('lock-screen', handleSystemInactive)
+  powerMonitor.on('resume', handleSystemActive)
+  powerMonitor.on('unlock-screen', handleSystemActive)
+}
+
+function detachPowerListeners() {
+  if (!powerListenersAttached) return
+  powerListenersAttached = false
+  powerMonitor.removeListener('suspend', handleSystemInactive)
+  powerMonitor.removeListener('lock-screen', handleSystemInactive)
+  powerMonitor.removeListener('resume', handleSystemActive)
+  powerMonitor.removeListener('unlock-screen', handleSystemActive)
+}
+
 function startWellbeingTracking() {
-  if (!trackingEnabled) return
+  if (!trackingEnabled || wellbeingInterval) return
+  systemInactive = false
+  attachPowerListeners()
   startForegroundWindowHelper()
   wellbeingInterval = setInterval(() => {
-    if (databaseMaintenance || !wellbeingStore || !foregroundWindow) return
-    if (powerMonitor.getSystemIdleTime() >= 60) {
+    if (databaseMaintenance || !wellbeingStore || !foregroundWindow || systemInactive) return
+    if (powerMonitor.getSystemIdleTime() > 60) {
       lastTrackedProcess = undefined
       focusShieldCandidate = undefined
       return
     }
-    const { processName, appName } = foregroundWindow
+    const { processName, appName, windowTitle } = foregroundWindow
     if (!processName || !appName) return
     const now = new Date()
     const todayKey = dateStamp(now)
     const switched = Boolean(lastTrackedProcess && lastTrackedProcess.toLowerCase() !== processName.toLowerCase())
     try {
-      wellbeingStore.recordUsage(todayKey, processName, appName, now.toISOString(), now.getHours(), switched)
+      wellbeingStore.recordUsage(todayKey, processName, appName, now.toISOString(), now.getHours(), switched, {
+        seconds: HEARTBEAT_SECONDS,
+        windowTitle: windowTitle || appName,
+      })
     } catch (error) {
       console.error('Foreground app usage could not be saved.', error)
       return
@@ -478,12 +530,15 @@ function startWellbeingTracking() {
     BrowserWindow.getAllWindows().forEach(window => {
       if (!window.isDestroyed()) window.webContents.send('wellbeing:updated', { dateKey: todayKey })
     })
-  }, 5000)
+  }, HEARTBEAT_SECONDS * 1000)
 }
 
 function stopWellbeingTracking() {
   clearInterval(wellbeingInterval)
   wellbeingInterval = undefined
+  clearTimeout(foregroundRestartTimer)
+  foregroundRestartTimer = undefined
+  detachPowerListeners()
   foregroundProcess?.kill()
   foregroundProcess = undefined
   foregroundWindow = undefined
@@ -495,7 +550,7 @@ function updateFocusShield(processName, now) {
   const session = focusStore?.active()
   const category = wellbeingStore?.categoryFor(processName)
   if (!focusShieldEnabled || session?.mode !== 'focus'
-    || !['Browsing', 'Communication'].includes(category)) {
+    || !['Browsing', 'Communication', 'Entertainment'].includes(category)) {
     focusShieldCandidate = undefined
     return
   }
@@ -1282,11 +1337,24 @@ registerIpcHandler('wellbeing:delete-range', (_event, startKey, endKey) => {
 })
 registerIpcHandler('wellbeing:set-app-category', (_event, processName, category) => {
   wellbeingStore.setAppCategory(processName, category)
-  const todayKey = new Date().toLocaleDateString('en-CA')
+  const todayKey = dateStamp(new Date())
   BrowserWindow.getAllWindows().forEach(window => {
     if (!window.isDestroyed()) window.webContents.send('wellbeing:updated', { dateKey: todayKey })
   })
-  registerIpcHandler('quick-capture:submit', async (_event, rawText) => {
+  return true
+})
+registerIpcHandler('wellbeing:get-limits', () => {
+  return wellbeingStore.getAppLimits()
+})
+registerIpcHandler('wellbeing:set-app-limit', (_event, processName, limitMinutes) => {
+  const result = wellbeingStore.setAppLimit(processName, limitMinutes)
+  const todayKey = dateStamp(new Date())
+  BrowserWindow.getAllWindows().forEach(window => {
+    if (!window.isDestroyed()) window.webContents.send('wellbeing:updated', { dateKey: todayKey })
+  })
+  return result
+})
+registerIpcHandler('quick-capture:submit', async (_event, rawText) => {
     if (!rawText || typeof rawText !== 'object' || Array.isArray(rawText)
       || !isQuickCaptureRequestId(rawText.requestId)
       || Object.keys(rawText).some(key => !['requestId', 'text'].includes(key))) {
@@ -1419,8 +1487,6 @@ registerIpcHandler('wellbeing:set-app-category', (_event, processName, category)
     hideQuickCaptureWindow()
     return true
   })
-  return true
-})
 function sanitizeSearchExecutePayload(payload) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     throw new TypeError('Invalid global search action payload.')
@@ -2009,7 +2075,12 @@ app.whenReady().then(async () => {
   try {
     Menu.setApplicationMenu(null)
     databasePath = path.join(app.getPath('userData'), 'mydesk.sqlite')
+    wellbeingDatabasePath = path.join(app.getPath('userData'), 'wellbeing.db')
     await openStores()
+    if (process.platform === 'win32' && app.isPackaged && !settingsStore.load().autoStartInitialized) {
+      app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] })
+      settingsStore.save('auto-start-initialized', true)
+    }
     startSchedulers()
     await createTray()
     startWellbeingTracking()

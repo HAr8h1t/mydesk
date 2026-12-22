@@ -22,6 +22,7 @@ const settingKeys = new Set([
   'focus-timer-always-on-top',
   'user-profile',
   'onboarding-state',
+  'auto-start-initialized',
 ])
 
 function isAlarmTone(value) {
@@ -107,6 +108,7 @@ class SettingsStore {
         : { type: 'built-in', id: 'alarm-default' },
       userProfile: isUserProfile(settings['user-profile']) ? settings['user-profile'] : null,
       onboardingState: isOnboardingState(settings['onboarding-state']) ? settings['onboarding-state'] : null,
+      autoStartInitialized: settings['auto-start-initialized'] === true,
     }
   }
 
@@ -172,6 +174,9 @@ class SettingsStore {
         completedAt: value.completedAt || new Date().toISOString(),
         version: value.version,
       }
+    }
+    if (key === 'auto-start-initialized' && typeof value !== 'boolean') {
+      throw new TypeError('Auto-start initialization state must be a boolean.')
     }
     this.database.prepare(`
       INSERT INTO app_settings (key, value) VALUES (?, ?)

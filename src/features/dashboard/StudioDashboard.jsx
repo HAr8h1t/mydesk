@@ -150,7 +150,9 @@ export default function StudioDashboard({
 
   const screenSeconds = wellbeingSummary?.totalSeconds || 0
   const topApp = [...(wellbeingSummary?.apps || [])].sort((left, right) => right.seconds - left.seconds)[0]
-  const deepWorkSeconds = wellbeingSummary?.byCategory?.find(item => item.category === 'Deep Work')?.seconds || 0
+  const productiveSeconds = (wellbeingSummary?.byCategory || [])
+    .filter(item => item.category === 'Productive' || item.category === 'Deep Work')
+    .reduce((total, item) => total + item.seconds, 0)
   const totalSwitches = wellbeingSummary?.totalSwitches
   const remaining = activeFocus
     ? activeFocus.pausedAt
@@ -354,12 +356,15 @@ export default function StudioDashboard({
                 {screenSeconds > 0 && (
                   <div className="premium-usage-breakdown" aria-label="Screen time breakdown">
                     {[
-                      ['Deep Work', '#78a589'],
-                      ['Browsing', '#7b91bd'],
-                      ['Communication', '#b47fa7'],
-                      ['Other', '#9ea39b'],
+                      ['Productive', '#5e9b76'],
+                      ['Browsing', '#5f83b8'],
+                      ['Communication', '#a8749c'],
+                      ['Entertainment', '#dc825d'],
+                      ['Other', '#989c94'],
                     ].map(([category, color]) => {
-                      const seconds = wellbeingSummary?.byCategory?.find(item => item.category === category)?.seconds || 0
+                      const seconds = (wellbeingSummary?.byCategory || [])
+                        .filter(item => item.category === category || (category === 'Productive' && item.category === 'Deep Work'))
+                        .reduce((total, item) => total + item.seconds, 0)
                       return (
                         <i key={category} title={`${category}: ${formatDuration(seconds)}`} style={{
                           width: `${Math.max(0, seconds / screenSeconds * 100)}%`,
@@ -377,7 +382,7 @@ export default function StudioDashboard({
                       {topApp && <small>{formatDuration(topApp.seconds)}</small>}
                     </strong>
                   </div>
-                  <div><span>Deep work</span><strong>{formatDuration(deepWorkSeconds)}</strong></div>
+                  <div><span>Productive</span><strong>{formatDuration(productiveSeconds)}</strong></div>
                   <div><span>Switches</span><strong>{typeof totalSwitches === 'number' ? totalSwitches : 'Unavailable'}</strong></div>
                 </div>
               </>

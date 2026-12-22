@@ -2266,14 +2266,17 @@ function Dashboard({
   const nowIndex = filteredActivities.findIndex(activity => timeToMinutes(activity.sortTime) >= currentMinute)
   const screenSeconds = wellbeingSummary?.totalSeconds || 0
   const focusRatio = screenSeconds ? Math.round((focusSecondsToday / screenSeconds) * 100) : 0
-  const categories = ['Deep Work', 'Browsing', 'Communication', 'Other']
+  const categories = ['Productive', 'Browsing', 'Communication', 'Entertainment', 'Other']
   const categoryColors = {
-    'Deep Work': '#72a884',
-    Browsing: '#8297c5',
-    Communication: '#bc8eb8',
-    Other: '#b7b7ae',
+    Productive: '#5e9b76',
+    Browsing: '#5f83b8',
+    Communication: '#a8749c',
+    Entertainment: '#dc825d',
+    Other: '#989c94',
   }
-  const categorySeconds = category => wellbeingSummary?.byCategory?.find(item => item.category === category)?.seconds || 0
+  const categorySeconds = category => (wellbeingSummary?.byCategory || [])
+    .filter(item => item.category === category || (category === 'Productive' && item.category === 'Deep Work'))
+    .reduce((total, item) => total + item.seconds, 0)
   const topApps = [...(wellbeingSummary?.apps || [])].sort((left, right) => right.seconds - left.seconds).slice(0, 3)
   const longestAppSeconds = topApps[0]?.seconds || 0
   const secondsRemaining = activeFocus

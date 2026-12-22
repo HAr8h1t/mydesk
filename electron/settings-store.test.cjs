@@ -17,6 +17,7 @@ test('persists themes and calendar events with validation', t => {
   assert.equal(store.load().focusTimerAlwaysOnTop, true)
   assert.equal(store.load().uiSoundVolume, 0.25)
   assert.equal(store.load().onboardingState, null)
+  assert.equal(store.load().autoStartInitialized, false)
   assert.deepEqual(store.load().alarmTone, { type: 'built-in', id: 'alarm-default' })
   store.save('theme', 'calm')
   assert.equal(store.load().theme, 'calm')
@@ -25,6 +26,7 @@ test('persists themes and calendar events with validation', t => {
   store.save('sound-effects-enabled', false)
   store.save('focus-shield-enabled', true)
   store.save('tracking-enabled', false)
+  store.save('auto-start-initialized', true)
   store.save('ui-sound-volume', 0.4)
   store.save('alarm-tone', { type: 'built-in', id: 'alarm-soft' })
   store.save('onboarding-state', {
@@ -44,6 +46,7 @@ test('persists themes and calendar events with validation', t => {
   assert.equal(store.load().soundEffectsEnabled, false)
   assert.equal(store.load().focusShieldEnabled, true)
   assert.equal(store.load().trackingEnabled, false)
+  assert.equal(store.load().autoStartInitialized, true)
   assert.equal(store.load().uiSoundVolume, 0.4)
   assert.deepEqual(store.load().alarmTone, { type: 'built-in', id: 'alarm-soft' })
   assert.deepEqual(store.load().onboardingState, {
@@ -65,6 +68,7 @@ test('persists themes and calendar events with validation', t => {
   assert.throws(() => store.save('ui-sound-volume', 1.1), /between 0 and 1/)
   assert.throws(() => store.save('focus-shield-enabled', 'yes'), /Focus Shield/)
   assert.throws(() => store.save('tracking-enabled', 'yes'), /tracking/)
+  assert.throws(() => store.save('auto-start-initialized', 'yes'), /Auto-start/)
   assert.throws(() => store.save('global-shortcuts', {
     ...defaultShortcuts,
     startFocus: defaultShortcuts.quickCapture,

@@ -10041,4 +10041,619 @@ body:has(.global-search-window-page),
   }
 }
 
+/* =====================================================================
+   UPGRADED DIGITAL WELLBEING ANALYTICS UI
+   ===================================================================== */
+.wellbeing-preview-banner {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border: 1px solid #e7dcc9;
+  border-radius: 12px;
+  color: #795d36;
+  background: #fbf6ec;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.wellbeing-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.wellbeing-kpi-card {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  padding: 14px 15px;
+  border: 1px solid #e7eae4;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 6px 20px rgba(55, 66, 58, 0.03);
+}
+
+.wellbeing-kpi-card > span {
+  color: #8c948b;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+.wellbeing-kpi-card > strong {
+  overflow: hidden;
+  color: #313a32;
+  font-size: 20px;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.wellbeing-kpi-card > small {
+  overflow: hidden;
+  color: #8d958c;
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wellbeing-trend.good,
+.wellbeing-trend.down {
+  color: #4f7e60;
+}
+
+.wellbeing-trend.up {
+  color: #b46a49;
+}
+
+.wellbeing-trend.flat {
+  color: #8c948b;
+}
+
+.wellbeing-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin: -4px 0 12px;
+}
+
+.wellbeing-chart-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #70786f;
+  font-size: 11px;
+  font-weight: 550;
+}
+
+.wellbeing-chart-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+}
+
+.wellbeing-stacked-chart {
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.wellbeing-stacked-col {
+  display: flex;
+  min-width: 3px;
+  height: 100%;
+  flex: 1;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.wellbeing-stacked-bar {
+  display: flex;
+  width: 100%;
+  max-width: 24px;
+  min-height: 4px;
+  flex-direction: column-reverse;
+  overflow: hidden;
+  border-radius: 5px 5px 0 0;
+  transition: height 180ms ease;
+}
+
+.wellbeing-stacked-bar > i {
+  display: block;
+  width: 100%;
+  min-height: 2px;
+  flex: 0 0 auto;
+  border-radius: 0;
+  background: transparent;
+}
+
+.wellbeing-stacked-empty {
+  width: 100%;
+  max-width: 24px;
+  height: 3px;
+  border-radius: 2px 2px 0 0;
+  background: #edf0ea;
+}
+
+.wellbeing-stacked-trend {
+  align-items: stretch;
+  gap: 6px;
+  padding: 12px 4px 28px;
+}
+
+.wellbeing-stacked-trend.is-monthly {
+  gap: 3px;
+}
+
+.wellbeing-trend-col {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  flex: 1;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 1px;
+  border: 0;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+
+.wellbeing-trend-col:hover {
+  background: #f3f6f1;
+}
+
+.wellbeing-trend-col.is-selected {
+  background: #ebf3ed;
+}
+
+.wellbeing-trend-col .wellbeing-stacked-bar {
+  width: 78%;
+  max-width: 28px;
+}
+
+.wellbeing-stacked-trend.is-monthly .wellbeing-stacked-bar,
+.wellbeing-stacked-trend.is-monthly .wellbeing-stacked-empty {
+  width: 90%;
+  max-width: 14px;
+}
+
+.wellbeing-trend-col .wellbeing-stacked-empty.missing {
+  width: 72%;
+  max-width: 22px;
+  background: #edf0ea;
+}
+
+.wellbeing-trend-col > span {
+  position: absolute;
+  bottom: -21px;
+  color: #8f968e;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wellbeing-trend-col.is-selected > span {
+  color: #3f6d4f;
+  font-weight: 700;
+}
+
+.wellbeing-apps-section {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid #edf0ea;
+}
+
+.wellbeing-apps-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.wellbeing-apps-header h3 {
+  margin: 0;
+  color: #374038;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.wellbeing-apps-header p {
+  margin: 3px 0 0;
+  color: #8c948b;
+  font-size: 11.5px;
+}
+
+.wellbeing-apps-header > span {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border-radius: 99px;
+  color: #6c766d;
+  background: #f2f4f0;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.wellbeing-app-item {
+  border: 1px solid #eef0ec;
+  border-radius: 12px;
+  background: #fafbf9;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.wellbeing-app-item:hover,
+.wellbeing-app-item.is-expanded {
+  border-color: #d6dfd7;
+  background: #ffffff;
+}
+
+.wellbeing-app-row-btn {
+  display: grid;
+  width: 100%;
+  gap: 7px;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wellbeing-app-row-head {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wellbeing-app-identity {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.wellbeing-app-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+
+.wellbeing-app-identity strong {
+  overflow: hidden;
+  color: #363f37;
+  font-size: 12.5px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wellbeing-app-category-tag {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 99px;
+  color: #6d766e;
+  background: #edf0ea;
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.wellbeing-app-duration {
+  flex: 0 0 auto;
+  color: #464f47;
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.wellbeing-app-share-track {
+  display: block;
+  height: 5px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 99px;
+  background: #ebeee8;
+}
+
+.wellbeing-app-share-track > b {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.wellbeing-limit-bar {
+  display: grid;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.wellbeing-limit-label {
+  color: #6c756d;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.wellbeing-limit-bar.warn .wellbeing-limit-label {
+  color: #9e6b24;
+}
+
+.wellbeing-limit-bar.over .wellbeing-limit-label {
+  color: #b44b3c;
+}
+
+.wellbeing-limit-track {
+  display: block;
+  height: 4px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 99px;
+  background: #e9ece6;
+}
+
+.wellbeing-limit-track > b {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #5e9b76;
+}
+
+.wellbeing-limit-bar.warn .wellbeing-limit-track > b {
+  background: #c98a3b;
+}
+
+.wellbeing-limit-bar.over .wellbeing-limit-track > b {
+  background: #c45d4e;
+}
+
+.wellbeing-app-editor {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border-top: 1px solid #edf0ea;
+  background: #f8faf7;
+  border-radius: 0 0 12px 12px;
+}
+
+.wellbeing-app-editor-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  color: #7d857c;
+  font-size: 10.5px;
+}
+
+.wellbeing-app-editor-meta code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  color: #465047;
+  background: #ebeee8;
+  font-size: 10px;
+}
+
+.wellbeing-editor-group {
+  display: grid;
+  gap: 6px;
+}
+
+.wellbeing-editor-group > label {
+  color: #656f66;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.wellbeing-category-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wellbeing-category-pills button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid #dfe4dc;
+  border-radius: 8px;
+  color: #5c655d;
+  background: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wellbeing-category-pills button i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.wellbeing-category-pills button.active {
+  background: #f3f7f4;
+  font-weight: 700;
+}
+
+.wellbeing-limit-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wellbeing-limit-controls input {
+  width: 108px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid #dce1d9;
+  border-radius: 8px;
+  color: #363f37;
+  background: #ffffff;
+  font-size: 12px;
+}
+
+.wellbeing-save-limit-btn {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  color: #ffffff;
+  background: #5e9b76;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.wellbeing-limit-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.wellbeing-limit-presets button {
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid #dfe4dc;
+  border-radius: 8px;
+  color: #5f6860;
+  background: #ffffff;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wellbeing-limit-presets button.is-clear {
+  border-color: #eadfd9;
+  color: #9e5a49;
+  background: #fffaf7;
+}
+
+.wellbeing-editor-feedback {
+  margin: 0;
+  color: #4f7e60;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.wellbeing-history-dates {
+  max-height: 440px;
+  overflow-y: auto;
+}
+
+/* Dark theme overrides */
+.app-shell[data-theme="dark"] .wellbeing-preview-banner {
+  border-color: #544530;
+  color: #e6c697;
+  background: #2c261e;
+}
+
+.app-shell[data-theme="dark"] .wellbeing-kpi-card {
+  border-color: #39413f;
+  background: #222929;
+}
+
+.app-shell[data-theme="dark"] .wellbeing-kpi-card > strong,
+.app-shell[data-theme="dark"] .wellbeing-apps-header h3,
+.app-shell[data-theme="dark"] .wellbeing-app-identity strong,
+.app-shell[data-theme="dark"] .wellbeing-app-duration {
+  color: #edf1ed;
+}
+
+.app-shell[data-theme="dark"] .wellbeing-stacked-empty,
+.app-shell[data-theme="dark"] .wellbeing-trend-col .wellbeing-stacked-empty.missing,
+.app-shell[data-theme="dark"] .wellbeing-app-share-track,
+.app-shell[data-theme="dark"] .wellbeing-limit-track {
+  background: #303837;
+}
+
+.app-shell[data-theme="dark"] .wellbeing-trend-col:hover,
+.app-shell[data-theme="dark"] .wellbeing-trend-col.is-selected {
+  background: #2b3532;
+}
+
+.app-shell[data-theme="dark"] .wellbeing-apps-section,
+.app-shell[data-theme="dark"] .wellbeing-app-editor {
+  border-color: #343e3c;
+}
+
+.app-shell[data-theme="dark"] .wellbeing-app-item {
+  border-color: #343e3c;
+  background: #1f2626;
+}
+
+.app-shell[data-theme="dark"] .wellbeing-app-item:hover,
+.app-shell[data-theme="dark"] .wellbeing-app-item.is-expanded {
+  border-color: #465450;
+  background: #252d2c;
+}
+
+.app-shell[data-theme="dark"] .wellbeing-app-editor {
+  background: #1b2222;
+}
+
+.app-shell[data-theme="dark"] .wellbeing-app-category-tag,
+.app-shell[data-theme="dark"] .wellbeing-apps-header > span,
+.app-shell[data-theme="dark"] .wellbeing-app-editor-meta code {
+  color: #c2cbc4;
+  background: #2d3635;
+}
+
+.app-shell[data-theme="dark"] .wellbeing-category-pills button,
+.app-shell[data-theme="dark"] .wellbeing-limit-presets button,
+.app-shell[data-theme="dark"] .wellbeing-limit-controls input {
+  border-color: #3d4845;
+  color: #dde4de;
+  background: #252d2c;
+}
+
+.app-shell[data-theme="dark"] .wellbeing-trend.good,
+.app-shell[data-theme="dark"] .wellbeing-trend.down,
+.app-shell[data-theme="dark"] .wellbeing-editor-feedback {
+  color: #8cc9a2;
+}
+
+.app-shell[data-theme="dark"] .wellbeing-trend.up {
+  color: #eba080;
+}
+
+.app-shell[data-theme="dark"] .wellbeing-limit-bar.warn .wellbeing-limit-label {
+  color: #e2b46b;
+}
+
+.app-shell[data-theme="dark"] .wellbeing-limit-bar.over .wellbeing-limit-label {
+  color: #ef8f80;
+}
+
+/* Calm theme slight tint harmonization */
+.app-shell[data-theme="calm"] .wellbeing-kpi-card,
+.app-shell[data-theme="calm"] .wellbeing-app-item {
+  border-color: #dce3dc;
+}
+
+.app-shell[data-theme="calm"] .wellbeing-trend-col.is-selected {
+  background: #e6efe8;
+}
+
+@media (max-width: 1120px) {
+  .wellbeing-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .wellbeing-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wellbeing-stacked-trend.is-monthly .wellbeing-trend-col > span {
+    font-size: 7.5px;
+  }
+}
+
+
 

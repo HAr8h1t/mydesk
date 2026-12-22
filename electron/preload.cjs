@@ -44,6 +44,8 @@ contextBridge.exposeInMainWorld('mydesk', {
     deleteDate: dateKey => ipcRenderer.invoke('wellbeing:delete-date', dateKey),
     deleteRange: (startKey, endKey) => ipcRenderer.invoke('wellbeing:delete-range', startKey, endKey),
     setAppCategory: (processName, category) => ipcRenderer.invoke('wellbeing:set-app-category', processName, category),
+    getLimits: () => ipcRenderer.invoke('wellbeing:get-limits'),
+    setAppLimit: (processName, limitMinutes) => ipcRenderer.invoke('wellbeing:set-app-limit', processName, limitMinutes),
     onUpdated: callback => {
       const listener = (_event, payload) => callback(payload)
       ipcRenderer.on('wellbeing:updated', listener)
